@@ -1,0 +1,62 @@
+const Notification = require('../modules/notifications/notification.model');
+const User = require('../modules/users/user.model');
+const { ROLES } = require('../constants/roles');
+const { emitToUser } = require('../config/socket');
+
+async function createNotification({ userId, type = 'system', title, message = '', entityType = '', entityId = null }) {
+  if (!userId) return null;
+  const notification = await Notification.create({
+    userId,
+    type,
+    title,
+    message,
+    entityType,
+    entityId,
+  });
+  emitToUser(userId, 'notification:new', notification.toJSON());
+  return notification;
+}
+
+async function notifyAdmins({ type = 'system', title, message = '', entityType = '', entityId = null }) {
+  const admins = await User.find({ role: ROLES.ADMIN, isActive: true }).select('_id').lean();
+  const docs = await Promise.all(
+    admins.map((admin) =>
+      createNotification({
+        userId: admin._id,
+        type,
+        title,
+        message,
+        entityType,
+        entityId,
+      })
+    )
+  );
+  return docs.filter(Boolean);
+}
+
+async function notifyWebsiteManagers({ websiteId, type = 'new_lead', title, message = '', entityType = 'lead', entityId = null }) {
+  if (!websiteId) return [];
+  const managers = await User.find({
+    role: ROLES.SALES_MANAGER,
+    isActive: true,
+    managedWebsiteIds: websiteId,
+  })
+    .select('_id')
+    .lean();
+
+  const docs = await Promise.all(
+    managers.map((m) =>
+      createNotification({
+        userId: m._id,
+        type,
+        title,
+        message,
+        entityType,
+        entityId,
+      })
+    )
+  );
+  return docs.filter(Boolean);
+}
+
+module.exports = { createNotification, notifyAdmins, notifyWebsiteManagers };

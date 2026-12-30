@@ -1,0 +1,10 @@
+const ROLES = Object.freeze({
+  ADMIN: 'ADMIN',
+  SALES_MANAGER: 'SALES_MANAGER',
+  SALESPERSON: 'SALESPERSON',
+});
+
+const ROLE_LIST = Object.values(ROLES);
+const ASSIGNABLE_ROLES = Object.freeze([ROLES.SALESPERSON, ROLES.SALES_MANAGER]);
+
+module.exports = { ROLES, ROLE_LIST, ASSIGNABLE_ROLES };
