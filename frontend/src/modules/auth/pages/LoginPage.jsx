@@ -46,11 +46,16 @@ export function LoginPage() {
       </div>
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <img
-            src="/brand/ber-crm-logo.png"
-            alt="BER CRM"
-            className="liquid-brand-glow w-20 h-20 rounded-2xl object-cover mx-auto ring-1 ring-white/30 mb-4"
-          />
+          <div
+            className="liquid-brand-glow inline-flex items-center justify-center rounded-2xl px-6 py-3.5 ring-1 ring-white/40 mb-5"
+            style={{ backgroundColor: 'rgba(255, 255, 255, 0.96)' }}
+          >
+            <img
+              src="/logo.webp"
+              alt="BER Services Private Limited"
+              className="h-14 w-auto object-contain"
+            />
+          </div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Sign in to BER CRM</h1>
           <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">Multi-website lead capture & sales management platform</p>
         </div>

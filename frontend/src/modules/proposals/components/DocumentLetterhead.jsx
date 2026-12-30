@@ -400,7 +400,7 @@ export function DocumentLetterhead({
 
         <div className="relative z-10 px-6 sm:px-10 pt-4 pb-3 flex items-center justify-between">
           <img
-            src="/brand/ber-logo.png"
+            src="/logo.webp"
             alt={company?.companyName || 'Company Logo'}
             className="h-14 sm:h-16 w-auto object-contain"
             onError={(e) => {

@@ -71,15 +71,23 @@ export function AppShell({ navItems, roleLabel, notificationsPath, children }) {
         )}
       >
         <div className={cn('h-16 flex items-center border-b border-white/40 dark:border-white/10 px-4 gap-2.5 shrink-0', collapsed && 'justify-center px-2')}>
-          <img
-            src="/brand/ber-crm-logo.png"
-            alt="BER CRM"
-            className="liquid-brand-glow w-10 h-10 rounded-xl object-cover shrink-0 ring-1 ring-white/30"
-          />
+          <div
+            className={cn(
+              'flex items-center justify-center rounded-xl shadow-sm ring-1 ring-slate-200/60 shrink-0',
+              collapsed ? 'p-1 w-11 h-9' : 'px-2.5 py-1.5'
+            )}
+            style={{ backgroundColor: 'rgba(255, 255, 255, 0.96)' }}
+          >
+            <img
+              src="/logo.webp"
+              alt="BER Services"
+              className={cn('object-contain', collapsed ? 'h-6 w-auto' : 'h-8 w-auto')}
+            />
+          </div>
           {!collapsed && (
             <div className="min-w-0">
-              <p className="text-sm font-bold text-slate-900 dark:text-white truncate">BER CRM</p>
-              <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">{roleLabel || ROLE_LABELS[user?.role]}</p>
+              <p className="text-xs font-bold text-slate-900 dark:text-white truncate">CRM</p>
+              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">{roleLabel || ROLE_LABELS[user?.role]}</p>
             </div>
           )}
         </div>
@@ -108,14 +116,19 @@ export function AppShell({ navItems, roleLabel, notificationsPath, children }) {
           <aside className="relative w-72 max-w-[82vw] liquid-glass-strong h-full flex flex-col">
             <div className="h-16 flex items-center justify-between border-b border-white/40 dark:border-white/10 px-4">
               <div className="flex items-center gap-2.5">
-                <img
-                  src="/brand/ber-crm-logo.png"
-                  alt="BER CRM"
-                  className="w-10 h-10 rounded-xl object-cover shadow-md ring-1 ring-white/30"
-                />
+                <div
+                  className="px-2.5 py-1.5 rounded-xl shadow-sm ring-1 ring-slate-200/60 flex items-center"
+                  style={{ backgroundColor: 'rgba(255, 255, 255, 0.96)' }}
+                >
+                  <img
+                    src="/logo.webp"
+                    alt="BER Services"
+                    className="h-8 w-auto object-contain"
+                  />
+                </div>
                 <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">BER CRM</p>
-                  <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{roleLabel || ROLE_LABELS[user?.role]}</p>
+                  <p className="text-xs font-bold text-slate-900 dark:text-white">CRM</p>
+                  <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">{roleLabel || ROLE_LABELS[user?.role]}</p>
                 </div>
               </div>
               <button
