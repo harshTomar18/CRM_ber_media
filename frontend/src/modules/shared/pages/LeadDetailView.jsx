@@ -321,9 +321,70 @@ export function LeadDetailView({ backPath }) {
                     <p className="text-sm text-slate-700 whitespace-pre-wrap">{lead.message}</p>
                   </div>
                 )}
+                {(lead.formName || lead.pageUrl) && (
+                  <div className="border-t border-slate-100 pt-3 space-y-1.5 text-xs">
+                    {lead.formName && (
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-slate-500 shrink-0">Form</span>
+                        <span className="font-medium text-slate-800 text-right">{lead.formName}</span>
+                      </div>
+                    )}
+                    {lead.pageUrl && (
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="text-slate-500 shrink-0">Page</span>
+                        <a
+                          href={lead.pageUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-medium text-indigo-600 hover:underline text-right break-all"
+                        >
+                          {lead.pageUrl}
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </SectionCard>
+
+          {lead.metadata && Object.entries(lead.metadata).some(([, v]) => v !== null && v !== undefined && String(v).trim() !== '') && (
+            <SectionCard title="Additional Form Details" subtitle="Booking, appointment & custom fields submitted by the visitor">
+              <dl className="space-y-2.5 text-xs">
+                {Object.entries(lead.metadata)
+                  .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
+                  .map(([key, value]) => {
+                    const label = key
+                      .replace(/([a-z])([A-Z])/g, '$1 $2')
+                      .replace(/[_-]+/g, ' ')
+                      .replace(/\b\w/g, (c) => c.toUpperCase());
+                    const display =
+                      typeof value === 'object' ? JSON.stringify(value) : String(value);
+                    return (
+                      <div key={key} className="flex items-start justify-between gap-3 border-b border-slate-100 pb-2 last:border-0 last:pb-0">
+                        <dt className="text-slate-500 font-medium shrink-0">{label}</dt>
+                        <dd className="text-slate-900 font-semibold text-right break-words max-w-[62%]">{display}</dd>
+                      </div>
+                    );
+                  })}
+              </dl>
+            </SectionCard>
+          )}
+
+          {lead.utm && Object.values(lead.utm).some((v) => v && String(v).trim() !== '') && (
+            <SectionCard title="Campaign / UTM Details">
+              <dl className="space-y-2 text-xs">
+                {Object.entries(lead.utm)
+                  .filter(([, v]) => v && String(v).trim() !== '')
+                  .map(([k, v]) => (
+                    <div key={k} className="flex items-center justify-between gap-2">
+                      <dt className="text-slate-500 capitalize">UTM {k}</dt>
+                      <dd className="font-medium text-slate-900 break-all">{String(v)}</dd>
+                    </div>
+                  ))}
+              </dl>
+            </SectionCard>
+          )}
 
           <SectionCard
             title="Files"
