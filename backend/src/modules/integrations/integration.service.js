@@ -75,8 +75,10 @@ async function ingestLead({ website, payload, headerIdempotencyKey = null, ipAdd
     }
   }
 
-  // 3. Duplicate submission detection (same email or phone on same website within configured window)
+  // 3. Soft duplicate detection only — NEVER block or drop incoming leads/bookings.
+  // Exact technical retries are already handled by idempotencyKey & externalLeadId above.
   const windowHours = await getDuplicateWindowHours(website);
+  let duplicateOfId = null;
   if (windowHours > 0 && (email || normalizedPhone)) {
     const since = new Date(Date.now() - windowHours * 60 * 60 * 1000);
     const contactMatch = [];
@@ -89,21 +91,11 @@ async function ingestLead({ website, payload, headerIdempotencyKey = null, ipAdd
       $or: contactMatch,
     })
       .sort({ createdAt: -1 })
+      .select('_id')
       .lean();
 
     if (duplicateLead) {
-      await IntegrationLog.create({
-        websiteId: website._id,
-        leadId: duplicateLead._id,
-        status: 'duplicate',
-        statusCode: 200,
-        externalLeadId: externalLeadId || '',
-        idempotencyKey: idempotencyKey || '',
-        message: `Duplicate submission detected within ${windowHours}h window`,
-        ipAddress,
-        durationMs: Date.now() - startedAt,
-      });
-      return { statusCode: 200, idempotent: false, duplicate: true, lead: duplicateLead };
+      duplicateOfId = duplicateLead._id;
     }
   }
 
@@ -146,6 +138,8 @@ async function ingestLead({ website, payload, headerIdempotencyKey = null, ipAdd
       stageId: defaultStage?._id || null,
       stageSlug: defaultStage?.slug || 'new',
       origin: 'integration',
+      isDuplicate: Boolean(duplicateOfId),
+      duplicateOf: duplicateOfId,
       lastActivityAt: new Date(),
     });
   } catch (err) {
