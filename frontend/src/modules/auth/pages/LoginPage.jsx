@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useNavigate, Navigate } from 'react-router-dom';
-import { Layers, Lock } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { ROLE_HOME } from '../../../constants/roles';
 import { Input } from '../../../components/ui/Input';
@@ -46,10 +46,12 @@ export function LoginPage() {
       </div>
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="liquid-brand-glow w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-500 via-indigo-600 to-sky-500 text-white flex items-center justify-center mx-auto ring-1 ring-white/30 mb-4">
-            <Layers className="w-7 h-7" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Sign in to Sales CRM</h1>
+          <img
+            src="/brand/ber-crm-logo.png"
+            alt="BER CRM"
+            className="liquid-brand-glow w-20 h-20 rounded-2xl object-cover mx-auto ring-1 ring-white/30 mb-4"
+          />
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Sign in to BER CRM</h1>
           <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">Multi-website lead capture & sales management platform</p>
         </div>
 

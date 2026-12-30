@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { Menu, X, Bell, LogOut, PanelLeftClose, PanelLeftOpen, Layers } from 'lucide-react';
+import { Menu, X, Bell, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { UserAvatar } from './UserAvatar';
 import { ThemeToggle } from './ThemeToggle';
@@ -71,12 +71,14 @@ export function AppShell({ navItems, roleLabel, notificationsPath, children }) {
         )}
       >
         <div className={cn('h-16 flex items-center border-b border-white/40 dark:border-white/10 px-4 gap-2.5 shrink-0', collapsed && 'justify-center px-2')}>
-          <div className="liquid-brand-glow w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-indigo-600 to-sky-500 text-white flex items-center justify-center shrink-0 ring-1 ring-white/30">
-            <Layers className="w-5 h-5" />
-          </div>
+          <img
+            src="/brand/ber-crm-logo.png"
+            alt="BER CRM"
+            className="liquid-brand-glow w-10 h-10 rounded-xl object-cover shrink-0 ring-1 ring-white/30"
+          />
           {!collapsed && (
             <div className="min-w-0">
-              <p className="text-sm font-bold text-slate-900 dark:text-white truncate">Sales CRM</p>
+              <p className="text-sm font-bold text-slate-900 dark:text-white truncate">BER CRM</p>
               <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">{roleLabel || ROLE_LABELS[user?.role]}</p>
             </div>
           )}
@@ -106,11 +108,13 @@ export function AppShell({ navItems, roleLabel, notificationsPath, children }) {
           <aside className="relative w-72 max-w-[82vw] liquid-glass-strong h-full flex flex-col">
             <div className="h-16 flex items-center justify-between border-b border-white/40 dark:border-white/10 px-4">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-sky-500 text-white flex items-center justify-center shadow-md">
-                  <Layers className="w-5 h-5" />
-                </div>
+                <img
+                  src="/brand/ber-crm-logo.png"
+                  alt="BER CRM"
+                  className="w-10 h-10 rounded-xl object-cover shadow-md ring-1 ring-white/30"
+                />
                 <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">Sales CRM</p>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">BER CRM</p>
                   <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{roleLabel || ROLE_LABELS[user?.role]}</p>
                 </div>
               </div>
