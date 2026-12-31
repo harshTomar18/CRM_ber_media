@@ -68,6 +68,7 @@ import { CampaignReportPage } from '../modules/email-marketing/pages/CampaignRep
 import { MarketingTemplatesPage } from '../modules/email-marketing/pages/MarketingTemplatesPage';
 import { ContactListsPage } from '../modules/email-marketing/pages/ContactListsPage';
 import { MarketingSettingsPage } from '../modules/email-marketing/pages/MarketingSettingsPage';
+import { LeadFinderPage } from '../modules/lead-finder/pages/LeadFinderPage';
 
 function RequireRole({ allowedRoles, children }) {
   const { user, loading } = useAuth();
@@ -119,6 +120,7 @@ export function AppRouter() {
         <Route path="websites" element={<WebsiteManagement />} />
         <Route path="leads" element={<LeadsView basePath="/admin/leads" title="Lead Management" description="All leads captured across your registered websites." />} />
         <Route path="leads/:id" element={<LeadDetailView backPath="/admin/leads" />} />
+        <Route path="lead-finder" element={<LeadFinderPage />} />
         <Route path="customers" element={<CustomersListPage basePath="/admin/customers" title="Customers" />} />
         <Route path="customers/:id" element={<CustomerDetailPage basePath="/admin/customers" leadsBasePath="/admin/leads" proposalsBasePath="/admin/proposals" dealsBasePath="/admin/deals" invoicesBasePath="/admin/invoices" paymentsBasePath="/admin/payments" />} />
         <Route path="assignments" element={<LeadAssignmentsView title="Lead Assignments" />} />

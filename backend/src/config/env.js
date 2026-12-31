@@ -42,6 +42,11 @@ const env = {
     fromEmail: (process.env.SMTP_FROM_EMAIL || '').trim(),
   },
   notifyEmails: getList(process.env.NOTIFY_EMAILS),
+  gemini: {
+    apiKey: (process.env.GEMINI_API_KEY || '').trim(),
+    model: (process.env.GEMINI_MODEL || 'gemini-2.5-flash').trim(),
+  },
+  serperApiKey: (process.env.SERPER_API_KEY || '').trim(),
 };
 
 function validateEnv() {

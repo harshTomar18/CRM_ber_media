@@ -29,6 +29,7 @@ import {
   Megaphone,
   LayoutTemplate,
   Send,
+  Sparkles,
 } from 'lucide-react';
 import { AppShell } from '../../../components/ui/AppShell';
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -41,6 +42,7 @@ export function AdminLayout() {
     { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { section: 'Leads & Customers' },
     { to: '/admin/leads', label: 'Leads', icon: UserPlus },
+    { to: '/admin/lead-finder', label: 'AI Lead Finder', icon: Sparkles },
     { to: '/admin/customers', label: 'Customers', icon: Building2 },
     { to: '/admin/assignments', label: 'Lead Assignments', icon: GitPullRequestDraft },
     { to: '/admin/pipeline', label: 'Lead Stages', icon: Kanban },
