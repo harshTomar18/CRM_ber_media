@@ -8,12 +8,13 @@ import { VariableSelector } from './VariableSelector';
  */
 export function SimpleEmailEditor({ value = '', onChange, variables = [], placeholder = 'Write your message here...' }) {
   const editorRef = useRef(null);
-  const lastHtmlRef = useRef(value);
+  const lastHtmlRef = useRef(null);
 
   useEffect(() => {
-    if (editorRef.current && value !== lastHtmlRef.current) {
-      editorRef.current.innerHTML = value || '';
-      lastHtmlRef.current = value || '';
+    const next = value || '';
+    if (editorRef.current && next !== lastHtmlRef.current) {
+      editorRef.current.innerHTML = next;
+      lastHtmlRef.current = next;
     }
   }, [value]);
 
