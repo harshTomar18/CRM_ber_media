@@ -119,7 +119,7 @@ export function CampaignsListPage({ basePath }) {
           rows={items}
           loading={loading}
           emptyTitle="No email campaigns found"
-          emptyDescription="Create your first bulk email campaign with the 5-step wizard."
+          emptyDescription="Create and send your first campaign in 1 screen using Quick Send."
           columns={[
             {
               key: 'name',
