@@ -124,27 +124,58 @@ export function CampaignsListPage({ basePath }) {
             {
               key: 'name',
               label: 'Campaign',
+              className: 'min-w-[230px]',
+              cellClassName: 'min-w-[230px] max-w-[290px]',
               render: (c) => (
-                <div>
-                  <p className="font-semibold text-slate-900">{c.name}</p>
-                  <p className="text-xs text-slate-500">{c.subject || 'No subject'}</p>
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-900 dark:text-slate-100 truncate" title={c.name}>
+                    {c.name}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5" title={c.subject || ''}>
+                    {c.subject || 'No subject'}
+                  </p>
                 </div>
               ),
             },
-            { key: 'list', label: 'Lists', render: (c) => (c.listIds || []).map((l) => l.name).join(', ') || (c.includeCrmLeads || c.includeCrmCustomers ? 'CRM Audience' : '—') },
-            { key: 'status', label: 'Status', render: (c) => <StatusBadge tone={STATUS_TONE[c.status] || 'slate'}>{c.status}</StatusBadge> },
-            { key: 'rec', label: 'Recipients', render: (c) => c.stats?.totalRecipients || 0 },
-            { key: 'sent', label: 'Sent', render: (c) => c.stats?.sent || 0 },
-            { key: 'del', label: 'Delivered', render: (c) => c.stats?.delivered || 0 },
-            { key: 'open', label: 'Opened', render: (c) => c.stats?.opened || 0 },
-            { key: 'click', label: 'Clicked', render: (c) => c.stats?.clicked || 0 },
-            { key: 'bounce', label: 'Bounced', render: (c) => c.stats?.bounced || 0 },
-            { key: 'created', label: 'Created', render: (c) => <span className="text-xs text-slate-500">{formatDate(c.createdAt)}</span> },
+            {
+              key: 'list',
+              label: 'Lists',
+              className: 'px-3',
+              cellClassName: 'px-3 whitespace-nowrap text-xs font-medium text-slate-700 dark:text-slate-200',
+              render: (c) =>
+                (c.listIds || []).map((l) => l.name).join(', ') ||
+                (c.includeCrmLeads || c.includeCrmCustomers ? 'CRM Audience' : '—'),
+            },
+            {
+              key: 'status',
+              label: 'Status',
+              align: 'center',
+              className: 'px-3',
+              cellClassName: 'px-3 whitespace-nowrap',
+              render: (c) => <StatusBadge tone={STATUS_TONE[c.status] || 'slate'}>{c.status}</StatusBadge>,
+            },
+            { key: 'rec', label: 'Recipients', align: 'center', className: 'px-2.5', cellClassName: 'px-2.5 tabular-nums font-medium', render: (c) => c.stats?.totalRecipients || 0 },
+            { key: 'sent', label: 'Sent', align: 'center', className: 'px-2.5', cellClassName: 'px-2.5 tabular-nums font-medium', render: (c) => c.stats?.sent || 0 },
+            { key: 'del', label: 'Delivered', align: 'center', className: 'px-2.5', cellClassName: 'px-2.5 tabular-nums', render: (c) => c.stats?.delivered || 0 },
+            { key: 'open', label: 'Opened', align: 'center', className: 'px-2.5', cellClassName: 'px-2.5 tabular-nums', render: (c) => c.stats?.opened || 0 },
+            { key: 'click', label: 'Clicked', align: 'center', className: 'px-2.5', cellClassName: 'px-2.5 tabular-nums', render: (c) => c.stats?.clicked || 0 },
+            { key: 'bounce', label: 'Bounced', align: 'center', className: 'px-2.5', cellClassName: 'px-2.5 tabular-nums', render: (c) => c.stats?.bounced || 0 },
+            {
+              key: 'created',
+              label: 'Created',
+              align: 'center',
+              className: 'px-3',
+              cellClassName: 'px-3 whitespace-nowrap',
+              render: (c) => <span className="text-xs text-slate-500 dark:text-slate-400">{formatDate(c.createdAt)}</span>,
+            },
             {
               key: 'actions',
               label: 'Actions',
+              align: 'right',
+              className: 'px-4',
+              cellClassName: 'px-4 whitespace-nowrap',
               render: (c) => (
-                <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                   <Button size="sm" variant="ghost" title="Report" icon={BarChart3} onClick={() => navigate(`${basePath}/campaigns/${c._id}/report`)} />
                   {['draft', 'paused', 'scheduled'].includes(c.status) && (
                     <Button size="sm" variant="ghost" title="Edit" icon={Edit2} onClick={() => navigate(`${basePath}/campaigns/${c._id}/edit`)} />

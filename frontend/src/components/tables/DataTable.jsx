@@ -51,7 +51,9 @@ export function DataTable({
             {columns.map((col) => (
               <th
                 key={col.key}
-                className={`px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap ${col.className || ''}`}
+                className={`px-4 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap ${
+                  col.align === 'center' ? 'text-center' : col.align === 'right' ? 'text-right' : 'text-left'
+                } ${col.className || ''}`}
               >
                 {col.label}
               </th>
@@ -77,7 +79,12 @@ export function DataTable({
                 </td>
               )}
               {columns.map((col) => (
-                <td key={col.key} className={`px-4 py-3 text-slate-700 ${col.cellClassName || ''}`}>
+                <td
+                  key={col.key}
+                  className={`px-4 py-3 text-slate-700 align-middle ${
+                    col.align === 'center' ? 'text-center' : col.align === 'right' ? 'text-right' : 'text-left'
+                  } ${col.cellClassName || ''}`}
+                >
                   {col.render ? col.render(row) : row[col.key] ?? '—'}
                 </td>
               ))}
