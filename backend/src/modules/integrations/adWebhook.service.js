@@ -138,6 +138,33 @@ async function deleteAdWebhook(id) {
   return { deleted: true };
 }
 
+async function rotateAdWebhookKey(id) {
+  const doc = await AdWebhook.findById(id).select(SECRET_SELECT);
+  if (!doc) throw new ApiError(404, 'Ad webhook connection not found');
+
+  const prefix = doc.platform === 'meta' ? 'meta_vfy_' : 'gads_key_';
+  const newKey = `${prefix}${crypto.randomBytes(18).toString('hex')}`;
+
+  if (doc.platform === 'meta') {
+    doc.metaVerifyTokenEncrypted = encryptSecret(newKey);
+  } else {
+    doc.googleKeyEncrypted = encryptSecret(newKey);
+  }
+  doc.lastError = '';
+  await doc.save();
+
+  const fresh = await AdWebhook.findById(doc._id)
+    .select(SECRET_SELECT)
+    .populate('websiteId', 'name domain isActive')
+    .lean();
+
+  return {
+    item: toPublicView(fresh),
+    newKey,
+    keyLabel: doc.platform === 'meta' ? 'Meta Verify Token' : 'Google Webhook Key',
+  };
+}
+
 /* =========================================================================
    META LEAD ADS WEBHOOK (Verification + Signature Check + Graph Fetch)
    ========================================================================= */
@@ -504,6 +531,7 @@ module.exports = {
   createAdWebhook,
   updateAdWebhook,
   deleteAdWebhook,
+  rotateAdWebhookKey,
   verifyMetaWebhook,
   handleMetaWebhook,
   handleGoogleWebhook,

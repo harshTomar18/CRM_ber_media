@@ -73,6 +73,13 @@ router.delete(
   requireRole(ROLES.ADMIN),
   controller.deleteAdWebhook
 );
+router.post(
+  '/ad-webhooks/:id/rotate-key',
+  apiLimiter,
+  authenticate,
+  requireRole(ROLES.ADMIN),
+  controller.rotateAdWebhookKey
+);
 
 // Admin integration logs endpoint
 router.get(

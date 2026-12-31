@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Plus, Copy, Check, Trash2, Edit2, Power, Radio } from 'lucide-react';
+import { Plus, Copy, Check, Trash2, Edit2, Power, Radio, RefreshCw, Eye, EyeOff, KeyRound } from 'lucide-react';
 import { apiClient } from '../../../services/api/apiClient';
 import { useToast } from '../../../app/providers/ToastProvider';
 import { PageHeader } from '../../../components/ui/PageHeader';
@@ -30,6 +30,13 @@ const EMPTY_FORM = {
   googleCampaignId: '',
 };
 
+function generateSecretKey(platform = 'meta') {
+  const bytes = new Uint8Array(18);
+  window.crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${platform === 'meta' ? 'meta_vfy_' : 'gads_key_'}${hex}`;
+}
+
 export function IntegrationsPage() {
   const toast = useToast();
   const { websites } = useFilterOptions({ websites: true, users: false });
@@ -53,6 +60,10 @@ export function IntegrationsPage() {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [showSecret, setShowSecret] = useState(true);
+  const [rotateTarget, setRotateTarget] = useState(null);
+  const [rotating, setRotating] = useState(false);
+  const [rotatedReveal, setRotatedReveal] = useState(null);
 
   const loadLogs = useCallback(async () => {
     setLoading(true);
@@ -101,12 +112,20 @@ export function IntegrationsPage() {
 
   const openCreate = (platform = 'meta') => {
     setEditing(null);
-    setForm({ ...EMPTY_FORM, platform, websiteId: websites[0]?._id || '' });
+    setShowSecret(true);
+    setForm({
+      ...EMPTY_FORM,
+      platform,
+      websiteId: websites[0]?._id || '',
+      metaVerifyToken: platform === 'meta' ? generateSecretKey('meta') : '',
+      googleKey: platform === 'google' ? generateSecretKey('google') : '',
+    });
     setModalOpen(true);
   };
 
   const openEdit = (item) => {
     setEditing(item);
+    setShowSecret(false);
     setForm({
       name: item.name || '',
       platform: item.platform,
@@ -179,6 +198,28 @@ export function IntegrationsPage() {
       loadWebhooks();
     } catch (err) {
       toast.error(extractErrorMessage(err));
+    }
+  };
+
+  const handleRotateKey = async () => {
+    if (!rotateTarget) return;
+    setRotating(true);
+    try {
+      const res = await apiClient.post(`/integrations/ad-webhooks/${rotateTarget._id}/rotate-key`);
+      const data = res.data?.data;
+      setRotateTarget(null);
+      setRotatedReveal({
+        name: data.item?.name || rotateTarget.name,
+        platform: data.item?.platform || rotateTarget.platform,
+        keyLabel: data.keyLabel,
+        newKey: data.newKey,
+      });
+      toast.success('New secret key generated');
+      loadWebhooks();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setRotating(false);
     }
   };
 
@@ -360,6 +401,13 @@ export function IntegrationsPage() {
                         >
                           URL
                         </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          title="Rotate / Generate New Secret Key"
+                          icon={KeyRound}
+                          onClick={() => setRotateTarget(r)}
+                        />
                         <Button size="sm" variant="ghost" title="Edit" icon={Edit2} onClick={() => openEdit(r)} />
                         <Button size="sm" variant="ghost" title={r.isActive ? 'Pause' : 'Activate'} icon={Power} onClick={() => toggleActive(r)} />
                         <Button size="sm" variant="ghost" title="Delete" icon={Trash2} onClick={() => setDeleteTarget(r)} />
@@ -459,7 +507,15 @@ Recommended outbox pattern for connected websites:
             <Select
               label="Ad Platform"
               value={form.platform}
-              onChange={(e) => setForm((f) => ({ ...f, platform: e.target.value }))}
+              onChange={(e) => {
+                const next = e.target.value;
+                setForm((f) => ({
+                  ...f,
+                  platform: next,
+                  metaVerifyToken: next === 'meta' ? f.metaVerifyToken || generateSecretKey('meta') : f.metaVerifyToken,
+                  googleKey: next === 'google' ? f.googleKey || generateSecretKey('google') : f.googleKey,
+                }));
+              }}
               options={[
                 { value: 'meta', label: 'Meta Lead Ads (Facebook / Instagram)' },
                 { value: 'google', label: 'Google Ads Lead Form Asset' },
@@ -501,13 +557,54 @@ Recommended outbox pattern for connected websites:
                   onChange={(e) => setForm((f) => ({ ...f, metaGraphVersion: e.target.value }))}
                 />
               </div>
-              <Input
-                label={`Verify Token ${editing?.hasVerifyToken ? '(saved — leave blank to keep)' : '*'}`}
-                type="password"
-                placeholder="Any secret string you also enter in Meta Webhook setup"
-                value={form.metaVerifyToken}
-                onChange={(e) => setForm((f) => ({ ...f, metaVerifyToken: e.target.value }))}
-              />
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-sm font-medium text-slate-700">
+                    Verify Token {editing?.hasVerifyToken ? '(saved — generate or type to change)' : <span className="text-red-500">*</span>}
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={RefreshCw}
+                      onClick={() => {
+                        setShowSecret(true);
+                        setForm((f) => ({ ...f, metaVerifyToken: generateSecretKey('meta') }));
+                      }}
+                    >
+                      Generate
+                    </Button>
+                    {form.metaVerifyToken && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={copiedKey === 'form_meta' ? Check : Copy}
+                        onClick={() => copyText(form.metaVerifyToken, 'form_meta')}
+                      >
+                        Copy
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                <div className="relative">
+                  <Input
+                    type={showSecret ? 'text' : 'password'}
+                    placeholder="Auto-generated secret token"
+                    className="font-mono text-xs pr-10"
+                    value={form.metaVerifyToken}
+                    onChange={(e) => setForm((f) => ({ ...f, metaVerifyToken: e.target.value }))}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSecret((s) => !s)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label={showSecret ? 'Hide token' : 'Show token'}
+                  >
+                    {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">Copy this exact token and paste it into Meta App → Webhooks → Verify Token.</p>
+              </div>
               <Input
                 label={`Meta App Secret ${editing?.hasAppSecret ? '(saved — leave blank to keep)' : '*'}`}
                 type="password"
@@ -525,13 +622,54 @@ Recommended outbox pattern for connected websites:
             </>
           ) : (
             <>
-              <Input
-                label={`Google Webhook Key ${editing?.hasGoogleKey ? '(saved — leave blank to keep)' : '*'}`}
-                type="password"
-                placeholder="Exact same key entered inside Google Ads Lead Form → Webhook"
-                value={form.googleKey}
-                onChange={(e) => setForm((f) => ({ ...f, googleKey: e.target.value }))}
-              />
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-sm font-medium text-slate-700">
+                    Google Webhook Key {editing?.hasGoogleKey ? '(saved — generate or type to change)' : <span className="text-red-500">*</span>}
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={RefreshCw}
+                      onClick={() => {
+                        setShowSecret(true);
+                        setForm((f) => ({ ...f, googleKey: generateSecretKey('google') }));
+                      }}
+                    >
+                      Generate
+                    </Button>
+                    {form.googleKey && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        icon={copiedKey === 'form_google' ? Check : Copy}
+                        onClick={() => copyText(form.googleKey, 'form_google')}
+                      >
+                        Copy
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                <div className="relative">
+                  <Input
+                    type={showSecret ? 'text' : 'password'}
+                    placeholder="Auto-generated secret key"
+                    className="font-mono text-xs pr-10"
+                    value={form.googleKey}
+                    onChange={(e) => setForm((f) => ({ ...f, googleKey: e.target.value }))}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowSecret((s) => !s)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                    aria-label={showSecret ? 'Hide key' : 'Show key'}
+                  >
+                    {showSecret ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                <p className="mt-1 text-[11px] text-slate-500">Copy this exact key and paste it into Google Ads → Lead Form → Webhook Key.</p>
+              </div>
               <Input
                 label="Campaign ID Filter (optional)"
                 placeholder="Leave blank to accept all campaigns with this key"
@@ -551,6 +689,46 @@ Recommended outbox pattern for connected websites:
             Active (accept live ad leads immediately)
           </label>
         </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(rotateTarget)}
+        onClose={() => setRotateTarget(null)}
+        onConfirm={handleRotateKey}
+        loading={rotating}
+        title="Generate New Secret Key?"
+        message={`This will replace the current ${rotateTarget?.platform === 'meta' ? 'Meta Verify Token' : 'Google Webhook Key'} for "${rotateTarget?.name || ''}". Update the new key inside ${rotateTarget?.platform === 'meta' ? 'Meta App Webhooks' : 'Google Ads Webhook'} right after rotating.`}
+        confirmLabel="Generate New Key"
+      />
+
+      <Modal
+        open={Boolean(rotatedReveal)}
+        onClose={() => setRotatedReveal(null)}
+        title={`New ${rotatedReveal?.keyLabel || 'Secret Key'}`}
+        description="Copy this key now — it is encrypted in the database and will not be shown again."
+        size="sm"
+        footer={<Button onClick={() => setRotatedReveal(null)}>Done</Button>}
+      >
+        {rotatedReveal && (
+          <div className="space-y-3">
+            <p className="text-xs text-slate-600">
+              Connection: <strong>{rotatedReveal.name}</strong>
+            </p>
+            <div className="flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2.5">
+              <code className="text-xs font-mono text-indigo-900 break-all flex-1">{rotatedReveal.newKey}</code>
+              <Button
+                size="sm"
+                icon={copiedKey === 'rotated' ? Check : Copy}
+                onClick={() => copyText(rotatedReveal.newKey, 'rotated')}
+              >
+                Copy
+              </Button>
+            </div>
+            <p className="text-[11px] text-amber-700 rounded-lg bg-amber-50 border border-amber-200 px-3 py-2">
+              Paste this new key into {rotatedReveal.platform === 'meta' ? 'Meta App → Webhooks' : 'Google Ads → Lead Form → Webhook'} so incoming leads continue without interruption.
+            </p>
+          </div>
+        )}
       </Modal>
 
       <ConfirmDialog

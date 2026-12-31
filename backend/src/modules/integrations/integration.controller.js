@@ -51,6 +51,11 @@ const deleteAdWebhook = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+const rotateAdWebhookKey = asyncHandler(async (req, res) => {
+  const data = await adWebhookService.rotateAdWebhookKey(req.params.id);
+  res.json({ success: true, data });
+});
+
 // Public Meta Lead Ads webhook handshake & event ingestion
 const verifyMetaWebhook = asyncHandler(async (req, res) => {
   const challenge = await adWebhookService.verifyMetaWebhook(req.query);
@@ -84,6 +89,7 @@ module.exports = {
   createAdWebhook,
   updateAdWebhook,
   deleteAdWebhook,
+  rotateAdWebhookKey,
   verifyMetaWebhook,
   receiveMetaWebhook,
   receiveGoogleWebhook,
