@@ -358,6 +358,20 @@ export function CampaignWizardPage({ basePath }) {
     }));
   };
 
+  const selectListSingle = (lid) => {
+    setForm((f) => ({
+      ...f,
+      listIds: lid ? [lid] : [],
+    }));
+  };
+
+  const selectGroupSingle = (gid) => {
+    setForm((f) => ({
+      ...f,
+      groupIds: gid ? [gid] : [],
+    }));
+  };
+
   const selectedTpl = templates.find((t) => t._id === form.templateId) || null;
   const selectedSender = senderProfiles.find((p) => p._id === form.senderProfileId) || null;
   const selectedAudienceLabel = [
@@ -430,76 +444,37 @@ export function CampaignWizardPage({ basePath }) {
               }
             >
               <div className="space-y-4">
-                {groups.length > 0 && (
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2">
-                      Groups
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {groups.map((g) => {
-                        const checked = form.groupIds.includes(g._id);
-                        return (
-                          <button
-                            key={g._id}
-                            type="button"
-                            onClick={() => toggleGroup(g._id)}
-                            className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium cursor-pointer transition-all ${
-                              checked
-                                ? 'border-indigo-500 bg-indigo-500/12 text-indigo-700 dark:text-indigo-200 ring-1 ring-indigo-400/40'
-                                : 'border-slate-200 dark:border-white/15 bg-white/50 dark:bg-slate-900/35 text-slate-700 dark:text-slate-200 hover:border-indigo-300'
-                            }`}
-                          >
-                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: g.color || '#4f46e5' }} />
-                            <span>{g.name}</span>
-                            <span className="opacity-65">({g.subscribedContacts || 0})</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div>
+                <div className={`grid grid-cols-1 ${groups.length > 0 ? 'md:grid-cols-2' : ''} gap-3`}>
+                  <Select
+                    label="Contact List"
+                    placeholder={lists.length === 0 ? 'No contact lists yet — create one first' : 'Choose a contact list...'}
+                    value={form.listIds[0] || ''}
+                    onChange={(e) => selectListSingle(e.target.value)}
+                    disabled={lists.length === 0}
+                    options={lists.map((l) => ({
+                      value: l._id,
+                      label: `${l.name} (${l.subscribedContacts || 0} opted-in / ${l.totalContacts || 0} total)`,
+                    }))}
+                  />
                   {groups.length > 0 && (
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400 mb-2">
-                      Contact Lists
-                    </p>
-                  )}
-                  {lists.length === 0 ? (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 dark:border-white/20 p-3.5 text-xs text-slate-500 dark:text-slate-400">
-                      <span>No contact lists yet. Upload CSV, Excel, or PDF first.</span>
-                      <Button size="sm" variant="secondary" onClick={() => navigate(`${basePath}/lists`)}>
-                        Go to Contact Lists
-                      </Button>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                      {lists.map((l) => {
-                        const checked = form.listIds.includes(l._id);
-                        return (
-                          <button
-                            key={l._id}
-                            type="button"
-                            onClick={() => toggleList(l._id)}
-                            className={`text-left rounded-xl border px-3.5 py-2.5 cursor-pointer transition-all flex items-start justify-between gap-2 ${
-                              checked
-                                ? 'border-indigo-500 bg-indigo-500/12 ring-1 ring-indigo-400/40'
-                                : 'border-slate-200 dark:border-white/15 bg-white/50 dark:bg-slate-900/35 hover:border-indigo-300'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{l.name}</p>
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                {l.subscribedContacts || 0} opted-in / {l.totalContacts || 0} total
-                              </p>
-                            </div>
-                            {checked && <CheckCircle2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    <Select
+                      label="Contact Group (optional)"
+                      placeholder="Choose a group..."
+                      value={form.groupIds[0] || ''}
+                      onChange={(e) => selectGroupSingle(e.target.value)}
+                      options={groups.map((g) => ({
+                        value: g._id,
+                        label: `${g.name} (${g.subscribedContacts || 0} opted-in · ${(g.listIds || []).length} lists)`,
+                      }))}
+                    />
                   )}
                 </div>
+
+                {form.listIds.length > 1 && (
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Multiple lists selected ({form.listIds.length}). Pick from the dropdown to switch to one list, or use <strong>Advanced</strong> mode for multi-list selection.
+                  </p>
+                )}
 
                 <div className="flex flex-wrap items-center gap-5 pt-2 border-t border-slate-100 dark:border-white/10">
                   <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer">
@@ -539,75 +514,53 @@ export function CampaignWizardPage({ basePath }) {
             {/* 2. Select Template */}
             <SectionCard
               title="2. Choose Template"
-              subtitle="Click any template — subject & campaign name auto-fill for you"
+              subtitle="Pick from dropdown — subject & campaign name auto-fill automatically"
               action={
                 <Button size="sm" variant="ghost" onClick={() => navigate(`${basePath}/templates`)}>
                   Manage Templates
                 </Button>
               }
             >
-              {templates.length === 0 ? (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 dark:border-white/20 p-3.5 text-xs text-slate-500 dark:text-slate-400">
-                  <span>No templates found. Load starter templates or create one first.</span>
-                  <Button size="sm" variant="secondary" onClick={() => navigate(`${basePath}/templates`)}>
-                    Open Templates
-                  </Button>
+              <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+                <div className="flex-1">
+                  <Select
+                    label="Email Template"
+                    placeholder={templates.length === 0 ? 'No templates yet — create or load starters' : 'Select a campaign template...'}
+                    value={form.templateId}
+                    disabled={templates.length === 0}
+                    onChange={(e) => {
+                      const picked = templates.find((t) => t._id === e.target.value);
+                      if (picked) {
+                        selectTemplate(picked);
+                      } else {
+                        setForm((f) => ({ ...f, templateId: '' }));
+                      }
+                    }}
+                    options={templates.map((t) => ({
+                      value: t._id,
+                      label: `${t.name} (${t.category})`,
+                    }))}
+                  />
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {templates.map((t) => {
-                    const active = form.templateId === t._id;
-                    return (
-                      <div
-                        key={t._id}
-                        onClick={() => selectTemplate(t)}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            selectTemplate(t);
-                          }
-                        }}
-                        className={`text-left rounded-xl border p-3.5 cursor-pointer transition-all flex flex-col justify-between gap-2 ${
-                          active
-                            ? 'border-indigo-500 bg-indigo-500/12 ring-1 ring-indigo-400/40'
-                            : 'border-slate-200 dark:border-white/15 bg-white/50 dark:bg-slate-900/35 hover:border-indigo-300'
-                        }`}
-                      >
-                        <div>
-                          <div className="flex items-start justify-between gap-2">
-                            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 leading-snug">
-                              {t.name}
-                            </p>
-                            {active ? (
-                              <CheckCircle2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0 mt-0.5" />
-                            ) : (
-                              <StatusBadge tone="slate">{t.category}</StatusBadge>
-                            )}
-                          </div>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
-                            {t.subject || 'No default subject'}
-                          </p>
-                        </div>
-                        <div className="flex items-center justify-between pt-1">
-                          <span className="text-[10px] text-slate-400">{(t.blocks || []).length} blocks</span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setPreviewTplMode('desktop');
-                              setPreviewTpl(t);
-                            }}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 dark:text-indigo-300 hover:underline cursor-pointer"
-                          >
-                            <Eye className="w-3 h-3" /> Preview
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  icon={Eye}
+                  disabled={!selectedTpl}
+                  onClick={() => {
+                    if (selectedTpl) {
+                      setPreviewTplMode('desktop');
+                      setPreviewTpl(selectedTpl);
+                    }
+                  }}
+                >
+                  Preview
+                </Button>
+              </div>
+              {selectedTpl?.description && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2">
+                  {selectedTpl.description}
+                </p>
               )}
             </SectionCard>
 
