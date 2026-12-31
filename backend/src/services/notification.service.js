@@ -13,7 +13,8 @@ async function createNotification({ userId, type = 'system', title, message = ''
     entityType,
     entityId,
   });
-  emitToUser(userId, 'notification:new', notification.toJSON());
+  const unreadCount = await Notification.countDocuments({ userId, isRead: false });
+  emitToUser(userId, 'notification:new', { ...notification.toJSON(), unreadCount });
   return notification;
 }
 

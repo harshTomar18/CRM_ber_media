@@ -20,6 +20,7 @@ const notificationSchema = new mongoose.Schema(
         'invoice_paid',
         'invoice_overdue',
         'onboarding_task',
+        'email_reply',
         'system',
       ],
       default: 'system',

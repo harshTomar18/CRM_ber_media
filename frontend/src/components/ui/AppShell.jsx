@@ -1,18 +1,54 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { NavLink, useNavigate, useLocation } from 'react-router-dom';
-import { Menu, X, Bell, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Menu, X, Bell, LogOut, PanelLeftClose, PanelLeftOpen, CheckCheck } from 'lucide-react';
 import { useAuth } from '../../app/providers/AuthProvider';
 import { UserAvatar } from './UserAvatar';
 import { ThemeToggle } from './ThemeToggle';
 import { ROLE_LABELS } from '../../constants/roles';
-import { cn } from '../../utils/format';
+import { cn, formatRelative } from '../../utils/format';
 
 export function AppShell({ navItems, roleLabel, notificationsPath, children }) {
-  const { user, unreadCount, logout } = useAuth();
+  const {
+    user,
+    unreadCount,
+    recentNotifications,
+    socketConnected,
+    markNotificationRead,
+    markAllNotificationsRead,
+    logout,
+  } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [bellOpen, setBellOpen] = useState(false);
+  const bellRef = useRef(null);
+
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (bellRef.current && !bellRef.current.contains(e.target)) {
+        setBellOpen(false);
+      }
+    };
+    if (bellOpen) document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, [bellOpen]);
+
+  const handleNotificationClick = async (n) => {
+    setBellOpen(false);
+    if (!n.isRead) {
+      await markNotificationRead(n._id);
+    }
+    const leadBase = notificationsPath ? notificationsPath.replace(/\/notifications$/, '/leads') : '';
+    const campBase = notificationsPath ? notificationsPath.replace(/\/notifications$/, '/email-marketing/campaigns') : '';
+    if (n.entityType === 'lead' && n.entityId && leadBase) {
+      navigate(`${leadBase}/${n.entityId}`);
+    } else if (n.entityType === 'campaign' && n.entityId && campBase) {
+      navigate(`${campBase}/${n.entityId}/report`);
+    } else if (notificationsPath) {
+      navigate(notificationsPath);
+    }
+  };
 
   const handleLogout = async () => {
     await logout();
@@ -166,19 +202,88 @@ export function AppShell({ navItems, roleLabel, notificationsPath, children }) {
             <ThemeToggle />
 
             {notificationsPath && (
-              <button
-                type="button"
-                onClick={() => navigate(notificationsPath)}
-                className="relative p-2 rounded-xl text-slate-600 hover:bg-white/55 dark:text-slate-300 dark:hover:bg-white/10 cursor-pointer transition-colors"
-                aria-label="Notifications"
-              >
-                <Bell className="w-5 h-5" />
-                {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
-                    {unreadCount > 9 ? '9+' : unreadCount}
-                  </span>
+              <div className="relative" ref={bellRef}>
+                <button
+                  type="button"
+                  onClick={() => setBellOpen((o) => !o)}
+                  className="relative p-2 rounded-xl text-slate-600 hover:bg-white/55 dark:text-slate-300 dark:hover:bg-white/10 cursor-pointer transition-colors"
+                  aria-label="Notifications"
+                  title={socketConnected ? 'Notifications (Live connected)' : 'Notifications (Reconnecting...)'}
+                >
+                  <Bell className="w-5 h-5" />
+                  {unreadCount > 0 ? (
+                    <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow-sm">
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  ) : socketConnected ? (
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />
+                  ) : null}
+                </button>
+
+                {bellOpen && (
+                  <div className="absolute right-0 mt-2 w-80 sm:w-96 liquid-glass-strong rounded-2xl shadow-2xl border border-white/50 dark:border-white/15 overflow-hidden z-50">
+                    <div className="px-4 py-3 border-b border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-semibold text-slate-900 dark:text-white">Notifications</p>
+                        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${socketConnected ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${socketConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+                          {socketConnected ? 'Live' : 'Offline'}
+                        </span>
+                      </div>
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={markAllNotificationsRead}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 dark:text-indigo-300 hover:underline cursor-pointer"
+                        >
+                          <CheckCheck className="w-3.5 h-3.5" /> Mark all
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100/80 dark:divide-white/10">
+                      {recentNotifications.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                          No notifications yet — new alerts appear here instantly.
+                        </div>
+                      ) : (
+                        recentNotifications.slice(0, 8).map((n) => (
+                          <button
+                            key={n._id}
+                            type="button"
+                            onClick={() => handleNotificationClick(n)}
+                            className={`w-full text-left px-4 py-3 flex items-start gap-2.5 hover:bg-white/60 dark:hover:bg-white/10 transition-colors cursor-pointer ${
+                              !n.isRead ? 'bg-indigo-500/8 dark:bg-indigo-400/10' : ''
+                            }`}
+                          >
+                            <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${n.isRead ? 'bg-slate-300 dark:bg-slate-600' : 'bg-indigo-600 dark:bg-indigo-400'}`} />
+                            <div className="min-w-0 flex-1">
+                              <p className={`text-xs leading-snug ${n.isRead ? 'font-medium text-slate-700 dark:text-slate-300' : 'font-semibold text-slate-900 dark:text-white'}`}>
+                                {n.title}
+                              </p>
+                              {n.message && (
+                                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">{n.message}</p>
+                              )}
+                              <p className="text-[10px] text-slate-400 mt-1">{formatRelative(n.createdAt)}</p>
+                            </div>
+                          </button>
+                        ))
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBellOpen(false);
+                        navigate(notificationsPath);
+                      }}
+                      className="w-full py-2.5 text-center text-xs font-semibold text-indigo-600 dark:text-indigo-300 border-t border-slate-200/60 dark:border-white/10 hover:bg-white/50 dark:hover:bg-white/10 cursor-pointer"
+                    >
+                      View all notifications
+                    </button>
+                  </div>
                 )}
-              </button>
+              </div>
             )}
 
             <div className="flex items-center gap-2.5 pl-2.5 border-l border-slate-300/50 dark:border-white/15">

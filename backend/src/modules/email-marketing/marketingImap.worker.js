@@ -6,6 +6,7 @@ const EmailCampaignEvent = require('./models/emailCampaignEvent.model');
 const Lead = require('../leads/lead.model');
 const Activity = require('../leads/activity.model');
 const { getDecryptedMarketingConfig, recalculateCampaignStats } = require('./marketingQueue.worker');
+const { createNotification, notifyAdmins } = require('../../services/notification.service');
 const { decryptSecret } = require('../../utils/encryption');
 
 let imapBusy = false;
@@ -243,7 +244,7 @@ async function syncImapReplies({ force = false, maxMessages = 150 } = {}) {
 
             // Auto-link & log reply on existing CRM Lead timeline (if found)
             const matchedLead = await Lead.findOne({ email: rec.email })
-              .select('_id websiteId')
+              .select('_id websiteId assignedTo')
               .sort({ createdAt: -1 })
               .lean();
 
@@ -284,6 +285,16 @@ async function syncImapReplies({ force = false, maxMessages = 150 } = {}) {
               detail: snippet ? `${replySubject} — ${snippet}`.slice(0, 480) : replySubject || 'Reply received in inbox',
               occurredAt: replyDate,
             }).catch(() => {});
+
+            // Push real-time notification via Socket.IO (zero polling!)
+            const notifTitle = `Reply received from ${rec.email}`;
+            const notifMsg = snippet ? snippet.slice(0, 140) : replySubject || 'Campaign reply received';
+            const entityType = matchedLead ? 'lead' : 'campaign';
+            const entityId = matchedLead ? matchedLead._id : rec.campaignId;
+            await notifyAdmins({ type: 'email_reply', title: notifTitle, message: notifMsg, entityType, entityId }).catch(() => {});
+            if (matchedLead?.assignedTo) {
+              await createNotification({ userId: matchedLead.assignedTo, type: 'email_reply', title: notifTitle, message: notifMsg, entityType, entityId }).catch(() => {});
+            }
 
             affectedCampaignIds.add(String(rec.campaignId));
             rec.repliedAt = replyDate;
