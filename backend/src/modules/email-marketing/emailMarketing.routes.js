@@ -1,5 +1,7 @@
 const express = require('express');
 const multer = require('multer');
+const path = require('path');
+const ApiError = require('../../utils/ApiError');
 const controller = require('./emailMarketing.controller');
 const { authenticate } = require('../../middleware/auth.middleware');
 const { requirePermission } = require('../../middleware/rbac.middleware');
@@ -13,7 +15,17 @@ const imageUpload = multer({
   limits: { fileSize: 5 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (/^image\/(png|jpeg|jpg|webp|gif)$/i.test(file.mimetype || '')) cb(null, true);
-    else cb(new Error('Only PNG, JPG, WEBP, or GIF images are allowed'));
+    else cb(new ApiError(400, 'Only PNG, JPG, WEBP, or GIF images are allowed'));
+  },
+});
+
+const contactFileUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const ext = path.extname(String(file.originalname || '')).toLowerCase();
+    if (['.csv', '.txt', '.xlsx', '.xls', '.pdf'].includes(ext)) cb(null, true);
+    else cb(new ApiError(400, 'Only CSV, Excel (.xlsx, .xls), or PDF files are allowed'));
   },
 });
 
@@ -69,6 +81,7 @@ router.post('/lists', requirePermission(PERMISSIONS.EM_MANAGE_LISTS), controller
 router.delete('/lists/:id', requirePermission(PERMISSIONS.EM_MANAGE_LISTS), controller.deleteContactList);
 router.post('/lists/:id/contacts', requirePermission(PERMISSIONS.EM_MANAGE_LISTS), controller.addContact);
 router.post('/lists/:id/import', requirePermission(PERMISSIONS.EM_MANAGE_LISTS), controller.importContacts);
+router.post('/lists/:id/import-file', requirePermission(PERMISSIONS.EM_MANAGE_LISTS), contactFileUpload.single('file'), controller.importContactsFile);
 
 // Suppressions
 router.get('/suppressions', requirePermission(PERMISSIONS.EM_MANAGE_LISTS), controller.listSuppressions);

@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { Plus, Upload, Trash2, Users, ShieldBan, Download, FolderKanban, Edit2, FileSpreadsheet } from 'lucide-react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { Plus, Upload, Trash2, Users, ShieldBan, Download, FolderKanban, Edit2, FileSpreadsheet, FileText, X, CheckCircle2 } from 'lucide-react';
 import { apiClient } from '../../../services/api/apiClient';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { useToast } from '../../../app/providers/ToastProvider';
@@ -20,6 +20,41 @@ import { formatDate, extractErrorMessage } from '../../../utils/format';
 const SAMPLE_CSV = `email,first_name,last_name,company,city,phone
 rahul@example.com,Rahul,Sharma,Apex Digital,Delhi,+91 9876543210
 priya@example.com,Priya,Verma,Bright Media,Mumbai,+91 9811122233`;
+
+const ALLOWED_EXTS = ['.csv', '.txt', '.xlsx', '.xls', '.pdf'];
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
+function getFileMeta(fileName = '') {
+  const ext = fileName.slice(fileName.lastIndexOf('.')).toLowerCase();
+  if (ext === '.xlsx' || ext === '.xls') {
+    return {
+      label: 'EXCEL',
+      badgeClass: 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-300',
+      iconClass: 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300',
+      Icon: FileSpreadsheet,
+    };
+  }
+  if (ext === '.pdf') {
+    return {
+      label: 'PDF',
+      badgeClass: 'bg-rose-500/15 text-rose-700 border-rose-500/30 dark:text-rose-300',
+      iconClass: 'bg-rose-500/12 text-rose-600 dark:text-rose-300',
+      Icon: FileText,
+    };
+  }
+  return {
+    label: 'CSV',
+    badgeClass: 'bg-indigo-500/15 text-indigo-700 border-indigo-500/30 dark:text-indigo-300',
+    iconClass: 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-300',
+    Icon: FileSpreadsheet,
+  };
+}
+
+function formatFileSize(bytes = 0) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
 
 export function ContactListsPage() {
   const { user, hasPermission } = useAuth();
@@ -51,14 +86,17 @@ export function ContactListsPage() {
   const [addContactOpen, setAddContactOpen] = useState(false);
   const [contactForm, setContactForm] = useState({ email: '', firstName: '', lastName: '', company: '', city: '', consentStatus: 'opted_in' });
 
-  // Global Import CSV modal
+  // Global Import CSV / Excel / PDF modal
   const [importOpen, setImportOpen] = useState(false);
   const [importTargetListId, setImportTargetListId] = useState('');
   const [importNewListName, setImportNewListName] = useState('');
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [dragActive, setDragActive] = useState(false);
   const [csvText, setCsvText] = useState('');
   const [markConsented, setMarkConsented] = useState(false);
   const [importResult, setImportResult] = useState(null);
   const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef(null);
 
   const [deleteTarget, setDeleteTarget] = useState(null); // { type: 'list' | 'group', item }
 
@@ -110,10 +148,18 @@ export function ContactListsPage() {
 
   const openImportModal = (preselectedListId = '') => {
     setImportResult(null);
+    setSelectedFile(null);
+    setDragActive(false);
     setCsvText('');
     setImportNewListName('');
     setImportTargetListId(preselectedListId || selectedList?._id || lists[0]?._id || '__new__');
+    if (fileInputRef.current) fileInputRef.current.value = '';
     setImportOpen(true);
+  };
+
+  const clearSelectedFile = () => {
+    setSelectedFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   const openCreateGroup = () => {
@@ -186,12 +232,33 @@ export function ContactListsPage() {
     }
   };
 
-  const handleCsvFile = (e) => {
-    const file = e.target.files?.[0];
+  const acceptContactFile = (file) => {
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setCsvText(String(reader.result || ''));
-    reader.readAsText(file);
+    const dotIdx = file.name.lastIndexOf('.');
+    const ext = dotIdx >= 0 ? file.name.slice(dotIdx).toLowerCase() : '';
+    if (!ALLOWED_EXTS.includes(ext)) {
+      toast.error('Unsupported file. Please upload CSV, Excel (.xlsx, .xls), or PDF.');
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      toast.error('File is too large. Maximum allowed size is 10 MB.');
+      return;
+    }
+    setSelectedFile(file);
+    setImportResult(null);
+  };
+
+  const handleFileInputChange = (e) => {
+    const file = e.target.files?.[0];
+    acceptContactFile(file);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragActive(false);
+    const file = e.dataTransfer?.files?.[0];
+    acceptContactFile(file);
   };
 
   const downloadSampleCsv = () => {
@@ -204,7 +271,9 @@ export function ContactListsPage() {
   };
 
   const handleImport = async () => {
-    if (!csvText.trim()) return toast.error('Please upload a CSV file or paste rows first');
+    if (!selectedFile && !csvText.trim()) {
+      return toast.error('Please upload a CSV / Excel / PDF file or paste rows first');
+    }
     setImporting(true);
     try {
       let targetListId = importTargetListId;
@@ -220,12 +289,23 @@ export function ContactListsPage() {
         targetListId = created.data.data.list._id;
       }
 
-      const { data } = await apiClient.post(`/v1/email-marketing/lists/${targetListId}/import`, {
-        csvText,
-        markConsented,
-      });
-      setImportResult(data.data);
-      toast.success(`Imported ${data.data.imported} contacts`);
+      let response;
+      if (selectedFile) {
+        const fd = new FormData();
+        fd.append('file', selectedFile);
+        fd.append('markConsented', String(markConsented));
+        response = await apiClient.post(`/v1/email-marketing/lists/${targetListId}/import-file`, fd, {
+          headers: { 'Content-Type': undefined },
+        });
+      } else {
+        response = await apiClient.post(`/v1/email-marketing/lists/${targetListId}/import`, {
+          csvText,
+          markConsented,
+        });
+      }
+      const result = response.data.data;
+      setImportResult(result);
+      toast.success(`Imported ${result.imported} contacts`);
       await loadAll();
       await loadContacts(targetListId, 1);
       setImportTargetListId(targetListId);
@@ -287,7 +367,7 @@ export function ContactListsPage() {
           canManage ? (
             <div className="flex flex-wrap gap-2">
               <Button variant="secondary" icon={Upload} onClick={() => openImportModal()}>
-                Import Contacts (CSV)
+                Import Contacts
               </Button>
               <Button variant="secondary" icon={FolderKanban} onClick={openCreateGroup}>
                 New Group
@@ -322,7 +402,7 @@ export function ContactListsPage() {
               loading={loading}
               onRowClick={(l) => { setCPage(1); loadContacts(l._id, 1); }}
               emptyTitle="No lists yet"
-              emptyDescription="Click New Contact List or Import Contacts (CSV) above."
+              emptyDescription="Click New Contact List or Import Contacts above."
               columns={[
                 {
                   key: 'name',
@@ -350,7 +430,7 @@ export function ContactListsPage() {
             action={
               selectedList && canManage ? (
                 <div className="flex gap-2">
-                  <Button size="sm" variant="secondary" icon={Upload} onClick={() => openImportModal(selectedList._id)}>Import CSV</Button>
+                  <Button size="sm" variant="secondary" icon={Upload} onClick={() => openImportModal(selectedList._id)}>Import File</Button>
                   <Button size="sm" icon={Plus} onClick={() => setAddContactOpen(true)}>Add Contact</Button>
                 </div>
               ) : null
@@ -526,12 +606,12 @@ export function ContactListsPage() {
         </div>
       </Modal>
 
-      {/* Upgraded Global Import CSV / Paste Modal */}
+      {/* Upgraded Global Import CSV / Excel / PDF / Paste Modal */}
       <Modal
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        title="Import Contacts (CSV or Paste)"
-        description="Upload a CSV file or paste rows copied from Excel / Google Sheets. Existing CRM records are never overwritten."
+        title="Import Contacts (CSV, Excel, PDF or Paste)"
+        description="Upload a CSV, Excel (.xlsx / .xls), or PDF file — or paste rows copied from Sheets. Existing CRM records are never overwritten."
         size="lg"
         footer={<><Button variant="secondary" icon={FileSpreadsheet} onClick={downloadSampleCsv}>Sample CSV</Button><Button variant="secondary" onClick={() => setImportOpen(false)}>Close</Button><Button loading={importing} icon={Upload} onClick={handleImport}>Import Contacts</Button></>}
       >
@@ -558,26 +638,148 @@ export function ContactListsPage() {
           </div>
 
           <div className="space-y-2">
-            <label className="block text-xs font-medium text-slate-700">Upload .CSV File</label>
-            <input type="file" accept=".csv,text/csv" onChange={handleCsvFile} className="block w-full text-xs text-slate-600" />
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-200">
+              Upload Contact File
+            </label>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".csv,.txt,.xlsx,.xls,.pdf,text/csv,application/pdf,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              onChange={handleFileInputChange}
+              className="hidden"
+            />
+
+            {selectedFile ? (() => {
+              const meta = getFileMeta(selectedFile.name);
+              const FileIcon = meta.Icon;
+              return (
+                <div className="flex items-center gap-3 rounded-2xl border border-indigo-400/35 bg-white/60 dark:bg-slate-900/50 p-3.5 shadow-sm backdrop-blur-md">
+                  <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${meta.iconClass}`}>
+                    <FileIcon className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        {selectedFile.name}
+                      </p>
+                      <span className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-bold tracking-wide ${meta.badgeClass}`}>
+                        {meta.label}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      {formatFileSize(selectedFile.size)} · Ready to import
+                    </p>
+                    {meta.label === 'PDF' && (
+                      <p className="text-[11px] text-amber-600 dark:text-amber-300 mt-1">
+                        Extracts email addresses (and matching names/phones) from text-based PDFs. Scanned image PDFs aren&apos;t supported.
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <Button size="sm" variant="secondary" onClick={() => fileInputRef.current?.click()}>
+                      Change
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={clearSelectedFile}
+                      title="Remove file"
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })() : (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragActive(true);
+                }}
+                onDragLeave={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragActive(false);
+                }}
+                onDrop={handleDrop}
+                onClick={() => fileInputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                className={`group flex flex-col sm:flex-row items-center justify-between gap-4 rounded-2xl border-2 border-dashed px-5 py-5 transition-all duration-200 cursor-pointer backdrop-blur-md ${
+                  dragActive
+                    ? 'border-indigo-500 bg-indigo-500/10 scale-[1.005] shadow-md shadow-indigo-500/15'
+                    : 'border-slate-300/80 dark:border-white/20 bg-white/40 dark:bg-slate-900/35 hover:border-indigo-400 hover:bg-white/65 dark:hover:bg-slate-800/50'
+                }`}
+              >
+                <div className="flex items-center gap-3.5 text-center sm:text-left">
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${
+                    dragActive
+                      ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/30'
+                      : 'bg-indigo-500/12 text-indigo-600 dark:bg-indigo-400/20 dark:text-indigo-300'
+                  }`}>
+                    <Upload className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {dragActive ? 'Drop your file here' : 'Drag & drop your file here'}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Supports CSV, Excel (.xlsx, .xls) and PDF · Max 10 MB
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 mt-2">
+                      <span className="rounded-md bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 px-2 py-0.5 text-[10px] font-bold">CSV</span>
+                      <span className="rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-bold">XLSX / XLS</span>
+                      <span className="rounded-md bg-rose-500/10 text-rose-700 dark:text-rose-300 px-2 py-0.5 text-[10px] font-bold">PDF</span>
+                    </div>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  icon={Upload}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  Choose File
+                </Button>
+              </div>
+            )}
           </div>
 
           <Textarea
-            label="Or Paste CSV Data Directly"
-            rows={5}
+            label={selectedFile ? 'Or Paste CSV Data Instead (ignored while a file is selected)' : 'Or Paste CSV Data Directly'}
+            rows={4}
             value={csvText}
             onChange={(e) => setCsvText(e.target.value)}
             placeholder={SAMPLE_CSV}
-            className="font-mono text-xs"
+            disabled={Boolean(selectedFile)}
+            className="font-mono text-xs disabled:opacity-60"
           />
 
-          <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+          <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
             <input type="checkbox" checked={markConsented} onChange={(e) => setMarkConsented(e.target.checked)} className="rounded border-slate-300 text-indigo-600" />
             I confirm these contacts have explicitly consented to receive marketing emails.
           </label>
 
           {importResult && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs space-y-1.5">
+            <div className="rounded-2xl border border-emerald-300/70 bg-emerald-50/90 dark:border-emerald-500/35 dark:bg-emerald-500/10 p-3.5 text-xs text-emerald-950 dark:text-emerald-100 space-y-1.5">
+              <div className="flex items-center gap-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>
+                  Import Complete{importResult.fileName ? ` — ${importResult.fileName}` : ''}
+                </span>
+              </div>
               <p><strong>Imported:</strong> {importResult.imported} / {importResult.totalRows}</p>
               <p><strong>Duplicates skipped:</strong> {importResult.duplicates} · <strong>Invalid:</strong> {importResult.invalid} · <strong>Suppressed:</strong> {importResult.suppressed}</p>
               <p><strong>Matched existing CRM records (read-only):</strong> {importResult.matchedCrm}</p>

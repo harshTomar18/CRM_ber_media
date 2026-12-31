@@ -160,6 +160,12 @@ const importContacts = asyncHandler(async (req, res) => {
   res.json({ success: true, data: summary });
 });
 
+const importContactsFile = asyncHandler(async (req, res) => {
+  const markConsented = req.body?.markConsented === true || req.body?.markConsented === 'true';
+  const summary = await service.importContactsFile(req.params.id, req.file, { markConsented }, req.user);
+  res.json({ success: true, data: summary });
+});
+
 // Suppressions
 const listSuppressions = asyncHandler(async (req, res) => {
   const data = await service.listSuppressions(req.query);
@@ -291,6 +297,7 @@ module.exports = {
   deleteContactList,
   addContact,
   importContacts,
+  importContactsFile,
   listSuppressions,
   addSuppression,
   removeSuppression,

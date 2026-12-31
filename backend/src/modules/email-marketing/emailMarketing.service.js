@@ -2,6 +2,8 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { parse } = require('csv-parse/sync');
+const XLSX = require('xlsx');
+const { PDFParse } = require('pdf-parse');
 const mongoose = require('mongoose');
 const EmailCampaign = require('./models/emailCampaign.model');
 const MarketingEmailTemplate = require('./models/marketingTemplate.model');
@@ -617,27 +619,156 @@ async function addManualContact(listId, payload, actor) {
   return contact.toJSON();
 }
 
-async function importCsvContacts(listId, { csvText, columnMap = {}, markConsented = false, consentSource = 'csv_import' }, actor) {
-  const list = await EmailContactList.findOne({ _id: listId, isDeleted: false });
-  if (!list) throw new ApiError(404, 'Contact list not found');
-  if (!(await canAccessDoc(actor, list, 'ownerId'))) throw new ApiError(403, 'Access denied');
+const PDF_EMAIL_RX = /[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g;
+const PDF_PHONE_RX = /(?:\+?\d[\d\s\-().]{6,18}\d)/;
+const NON_NAME_LABELS = new Set(['email', 'e-mail', 'mail', 'contact', 'to', 'from', 'name', 'client', 'lead', 'customer', 'id', 'sr', 'no', 'phone', 'mobile']);
 
-  const records = parse(String(csvText || ''), {
+function parseCsvRecords(csvText) {
+  const cleanText = String(csvText || '').trim();
+  if (!cleanText) throw new ApiError(400, 'CSV data is empty');
+  const records = parse(cleanText, {
     columns: true,
     skip_empty_lines: true,
     trim: true,
     bom: true,
     relax_column_count: true,
   });
+  if (!records.length) throw new ApiError(400, 'CSV file has no data rows');
+  return records;
+}
 
-  if (!records.length) throw new ApiError(400, 'CSV file has no rows');
+function parseExcelRecords(buffer) {
+  let workbook;
+  try {
+    workbook = XLSX.read(buffer, { type: 'buffer' });
+  } catch {
+    throw new ApiError(400, 'Could not read Excel file. Please upload a valid .xlsx or .xls file.');
+  }
+  if (!workbook.SheetNames?.length) {
+    throw new ApiError(400, 'Excel workbook has no sheets');
+  }
+
+  for (const sheetName of workbook.SheetNames) {
+    const sheet = workbook.Sheets[sheetName];
+    const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' })
+      .filter((row) => Array.isArray(row) && row.some((cell) => String(cell ?? '').trim() !== ''));
+    if (!matrix.length) continue;
+
+    // If the first row already contains an email address, treat sheet as headerless
+    const firstRowHasEmail = matrix[0].some((cell) => EMAIL_RX.test(String(cell ?? '').trim().toLowerCase()));
+    if (firstRowHasEmail) {
+      return matrix.map((row) => {
+        const emailCell = row.find((cell) => EMAIL_RX.test(String(cell ?? '').trim().toLowerCase())) || '';
+        const otherCells = row
+          .map((cell) => String(cell ?? '').trim())
+          .filter((val) => val && val !== String(emailCell).trim());
+        const phoneCell = otherCells.find((val) => PDF_PHONE_RX.test(val) && val.replace(/\D/g, '').length >= 7) || '';
+        const nameCell = otherCells.find((val) => val !== phoneCell && /[a-zA-Z]/.test(val) && val.length <= 80) || '';
+        return {
+          email: String(emailCell).trim(),
+          full_name: nameCell,
+          phone: phoneCell,
+        };
+      });
+    }
+
+    const records = XLSX.utils.sheet_to_json(sheet, { defval: '' })
+      .filter((row) => Object.values(row).some((val) => String(val ?? '').trim() !== ''));
+    if (records.length) return records;
+  }
+
+  throw new ApiError(400, 'Excel file has no contact rows');
+}
+
+function cleanPdfNameCandidate(raw) {
+  let s = String(raw || '')
+    .replace(PDF_PHONE_RX, ' ')
+    .replace(/^\s*(?:\d+[.)\s-]+|[•*\-–—]+\s*)/, '')
+    .replace(/[\s<,;|:\-–—(\[\]]+$/g, '')
+    .replace(/^[\s<,;|:\-–—(\[\]]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s || s.length < 2 || s.length > 60) return '';
+  if (NON_NAME_LABELS.has(s.toLowerCase())) return '';
+  if (!/^[a-zA-Z][a-zA-Z.'\-\s]*$/.test(s)) return '';
+  if (s.split(' ').length > 5) return '';
+  return s;
+}
+
+function extractContactsFromPdfText(text) {
+  const lines = String(text || '').split(/\r?\n/);
+  const records = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line || /^--\s*\d+\s+of\s+\d+\s*--$/i.test(line)) continue;
+    const matches = line.match(PDF_EMAIL_RX);
+    if (!matches?.length) continue;
+
+    if (matches.length === 1) {
+      const email = matches[0];
+      const idx = line.indexOf(email);
+      const before = line.slice(0, idx);
+      const after = line.slice(idx + email.length);
+      const phoneMatch = after.match(PDF_PHONE_RX) || before.match(PDF_PHONE_RX);
+      const fullName = cleanPdfNameCandidate(before);
+      records.push({
+        email,
+        full_name: fullName,
+        phone: phoneMatch ? phoneMatch[0].trim() : '',
+      });
+    } else {
+      for (const email of matches) {
+        records.push({ email, full_name: '', phone: '' });
+      }
+    }
+  }
+
+  return records;
+}
+
+async function parsePdfRecords(buffer) {
+  let parser;
+  let text = '';
+  try {
+    parser = new PDFParse({ data: buffer });
+    const result = await parser.getText();
+    text = String(result?.text || '');
+  } catch (err) {
+    const msg = String(err?.message || err?.name || '');
+    if (/password/i.test(msg)) {
+      throw new ApiError(400, 'This PDF is password-protected. Please unlock it and upload again.');
+    }
+    throw new ApiError(400, 'Could not read PDF file. Please ensure it is a valid, uncorrupted PDF.');
+  } finally {
+    if (parser && typeof parser.destroy === 'function') {
+      await parser.destroy().catch(() => {});
+    }
+  }
+
+  const records = extractContactsFromPdfText(text);
+  if (!records.length) {
+    throw new ApiError(
+      400,
+      'No email addresses found in this PDF. If it is a scanned/image PDF, please upload a text-based PDF, Excel (.xlsx/.xls), or CSV file.'
+    );
+  }
+  return records;
+}
+
+async function importParsedRecords(listId, { records, columnMap = {}, markConsented = false, consentSource = 'csv_import' }, actor) {
+  const list = await EmailContactList.findOne({ _id: listId, isDeleted: false });
+  if (!list) throw new ApiError(404, 'Contact list not found');
+  if (!(await canAccessDoc(actor, list, 'ownerId'))) throw new ApiError(403, 'Access denied');
+
+  if (!records.length) throw new ApiError(400, 'File has no rows to import');
 
   const headers = Object.keys(records[0]);
   const pick = (row, field, guesses) => {
     const mapped = columnMap[field];
     if (mapped && row[mapped] !== undefined) return String(row[mapped]).trim();
     for (const h of headers) {
-      if (guesses.some((g) => h.toLowerCase().includes(g))) return String(row[h] || '').trim();
+      if (guesses.some((g) => h.toLowerCase().includes(g))) return String(row[h] ?? '').trim();
     }
     return '';
   };
@@ -729,6 +860,44 @@ async function importCsvContacts(listId, { csvText, columnMap = {}, markConsente
   await recountList(list._id);
 
   return { headers, totalRows: records.length, imported, duplicates, invalid, suppressed, matchedCrm, errors };
+}
+
+async function importCsvContacts(listId, { csvText, columnMap = {}, markConsented = false, consentSource = 'csv_import' }, actor) {
+  const records = parseCsvRecords(csvText);
+  return importParsedRecords(listId, { records, columnMap, markConsented, consentSource }, actor);
+}
+
+async function importContactsFile(listId, file, { columnMap = {}, markConsented = false } = {}, actor) {
+  if (!file || !file.buffer) {
+    throw new ApiError(400, 'Please select a CSV, Excel (.xlsx/.xls), or PDF file to upload');
+  }
+  const ext = path.extname(String(file.originalname || '')).toLowerCase();
+  let fileType = 'csv';
+  let consentSource = 'csv_import';
+  let records;
+
+  if (ext === '.xlsx' || ext === '.xls') {
+    fileType = 'excel';
+    consentSource = 'excel_import';
+    records = parseExcelRecords(file.buffer);
+  } else if (ext === '.pdf') {
+    fileType = 'pdf';
+    consentSource = 'pdf_import';
+    records = await parsePdfRecords(file.buffer);
+  } else if (ext === '.csv' || ext === '.txt') {
+    fileType = 'csv';
+    consentSource = 'csv_import';
+    records = parseCsvRecords(file.buffer.toString('utf8'));
+  } else {
+    throw new ApiError(400, 'Unsupported file type. Upload .csv, .xlsx, .xls, or .pdf files only.');
+  }
+
+  const summary = await importParsedRecords(
+    listId,
+    { records, columnMap, markConsented: Boolean(markConsented), consentSource },
+    actor
+  );
+  return { ...summary, fileName: file.originalname || '', fileType };
 }
 
 async function listSuppressions(query) {
@@ -1717,6 +1886,10 @@ module.exports = {
   deleteContactList,
   addManualContact,
   importCsvContacts,
+  importContactsFile,
+  parseCsvRecords,
+  parseExcelRecords,
+  parsePdfRecords,
   listSuppressions,
   addSuppression,
   removeSuppression,
