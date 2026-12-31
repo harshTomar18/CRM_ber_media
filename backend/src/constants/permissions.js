@@ -72,6 +72,19 @@ const PERMISSIONS = Object.freeze({
   PAYMENTS_REFUND: 'payments.refund',
   PAYMENTS_DOWNLOAD_RECEIPT: 'payments.download_receipt',
   PAYMENTS_VIEW_REPORTS: 'payments.view_reports',
+
+  // Email Marketing Module
+  EM_VIEW: 'email_marketing.view',
+  EM_CREATE: 'email_marketing.create',
+  EM_EDIT: 'email_marketing.edit',
+  EM_DELETE: 'email_marketing.delete',
+  EM_SEND: 'email_marketing.send',
+  EM_SCHEDULE: 'email_marketing.schedule',
+  EM_PAUSE: 'email_marketing.pause',
+  EM_MANAGE_LISTS: 'email_marketing.manage_lists',
+  EM_MANAGE_TEMPLATES: 'email_marketing.manage_templates',
+  EM_VIEW_REPORTS: 'email_marketing.view_reports',
+  EM_MANAGE_SETTINGS: 'email_marketing.manage_settings',
 });
 
 // Configurable permission metadata exposed to Admin UI (Settings -> Roles & Permissions)
@@ -121,6 +134,24 @@ const CONFIGURABLE_PERMISSION_GROUPS = Object.freeze([
       { key: PERMISSIONS.PAYMENTS_REFUND, label: 'Issue Refunds', description: 'Record controlled refunds referencing completed payments' },
       { key: PERMISSIONS.PAYMENTS_DOWNLOAD_RECEIPT, label: 'Download Receipts', description: 'Download and email payment receipt PDFs' },
       { key: PERMISSIONS.PAYMENTS_VIEW_REPORTS, label: 'View Financial Reports', description: 'Access payment dashboard and collection metrics' },
+    ],
+  },
+  {
+    key: 'email_marketing',
+    label: 'Email Marketing',
+    description: 'Admin-controlled access to bulk email campaigns, visual templates, contact lists, reports, and sending settings.',
+    permissions: [
+      { key: PERMISSIONS.EM_VIEW, label: 'View Campaigns', description: 'View email marketing overview and campaigns within scope' },
+      { key: PERMISSIONS.EM_CREATE, label: 'Create Campaigns', description: 'Create draft email marketing campaigns' },
+      { key: PERMISSIONS.EM_EDIT, label: 'Edit Campaigns', description: 'Edit draft or paused campaigns' },
+      { key: PERMISSIONS.EM_DELETE, label: 'Delete Campaigns', description: 'Delete draft or cancelled campaigns' },
+      { key: PERMISSIONS.EM_SEND, label: 'Send Campaigns', description: 'Launch immediate bulk campaign sends' },
+      { key: PERMISSIONS.EM_SCHEDULE, label: 'Schedule Campaigns', description: 'Schedule campaigns for future date and time' },
+      { key: PERMISSIONS.EM_PAUSE, label: 'Pause / Cancel Campaigns', description: 'Pause, resume, or cancel active/scheduled campaigns' },
+      { key: PERMISSIONS.EM_MANAGE_LISTS, label: 'Manage Contact Lists', description: 'Create lists, import CSV contacts, and manage consent/unsubscribes' },
+      { key: PERMISSIONS.EM_MANAGE_TEMPLATES, label: 'Manage Templates', description: 'Create, edit, duplicate, and delete visual marketing templates' },
+      { key: PERMISSIONS.EM_VIEW_REPORTS, label: 'View Campaign Reports', description: 'View delivery, open, click, bounce, and unsubscribe reports' },
+      { key: PERMISSIONS.EM_MANAGE_SETTINGS, label: 'Manage Sending Settings', description: 'Configure SES, SendGrid, or SMTP bulk sending providers and limits' },
     ],
   },
 ]);
@@ -179,6 +210,13 @@ const ROLE_PERMISSIONS = Object.freeze({
     PERMISSIONS.DEALS_MARK_LOST,
     PERMISSIONS.DEALS_REOPEN,
     PERMISSIONS.DEALS_VIEW_REPORTS,
+    // Email Marketing default scoped access for managers (global provider settings remain OFF)
+    PERMISSIONS.EM_VIEW,
+    PERMISSIONS.EM_CREATE,
+    PERMISSIONS.EM_EDIT,
+    PERMISSIONS.EM_MANAGE_LISTS,
+    PERMISSIONS.EM_MANAGE_TEMPLATES,
+    PERMISSIONS.EM_VIEW_REPORTS,
     // Phase 5 & 6 default OFF until Admin explicitly grants
   ],
   [ROLES.SALESPERSON]: [

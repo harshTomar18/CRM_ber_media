@@ -17,6 +17,11 @@ import {
   CreditCard,
   BarChart3,
   ListChecks,
+  Megaphone,
+  LayoutTemplate,
+  Send,
+  Users,
+  PlugZap,
 } from 'lucide-react';
 import { AppShell } from '../../../components/ui/AppShell';
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -37,6 +42,17 @@ export function SalespersonLayout() {
     { to: '/sales/communication/history', label: 'My Emails', icon: History },
     { to: '/sales/communication/email-templates', label: 'Email Templates', icon: Mail },
     { to: '/sales/notifications', label: 'Notifications', icon: Bell, badge: unreadCount },
+    ...(hasPermission('email_marketing.view')
+      ? [
+          { section: 'Email Marketing' },
+          { to: '/sales/email-marketing', label: 'Campaign Overview', icon: BarChart3, end: true },
+          { to: '/sales/email-marketing/campaigns', label: 'All Campaigns', icon: Megaphone, end: true },
+          ...(hasPermission('email_marketing.create') ? [{ to: '/sales/email-marketing/campaigns/new', label: 'Create Campaign', icon: Send }] : []),
+          { to: '/sales/email-marketing/templates', label: 'Email Templates', icon: LayoutTemplate },
+          { to: '/sales/email-marketing/lists', label: 'Contact Lists', icon: Users },
+          ...(hasPermission('email_marketing.manage_settings') ? [{ to: '/sales/email-marketing/settings', label: 'Sending Settings', icon: PlugZap }] : []),
+        ]
+      : []),
     { section: 'Proposals & Quotations' },
     { to: '/sales/proposals', label: 'My Proposals', icon: FileText, end: true },
     { to: '/sales/quotes', label: 'Quotations', icon: FileSpreadsheet },

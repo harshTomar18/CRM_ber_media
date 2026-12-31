@@ -61,6 +61,13 @@ import { PaymentSettingsPage } from '../modules/settings/pages/PaymentSettingsPa
 import { RolesPermissionsPage } from '../modules/settings/pages/RolesPermissionsPage';
 import { CustomersListPage } from '../modules/customers/pages/CustomersListPage';
 import { CustomerDetailPage } from '../modules/customers/pages/CustomerDetailPage';
+import { MarketingOverviewPage } from '../modules/email-marketing/pages/MarketingOverviewPage';
+import { CampaignsListPage } from '../modules/email-marketing/pages/CampaignsListPage';
+import { CampaignWizardPage } from '../modules/email-marketing/pages/CampaignWizardPage';
+import { CampaignReportPage } from '../modules/email-marketing/pages/CampaignReportPage';
+import { MarketingTemplatesPage } from '../modules/email-marketing/pages/MarketingTemplatesPage';
+import { ContactListsPage } from '../modules/email-marketing/pages/ContactListsPage';
+import { MarketingSettingsPage } from '../modules/email-marketing/pages/MarketingSettingsPage';
 
 function RequireRole({ allowedRoles, children }) {
   const { user, loading } = useAuth();
@@ -130,6 +137,14 @@ export function AppRouter() {
         <Route path="communication/history" element={<CommunicationHistoryPage leadBasePath="/admin/leads" />} />
         <Route path="communication/providers" element={<ProviderSettingsPage />} />
         <Route path="communication/reports" element={<CommunicationReportsPage />} />
+        <Route path="email-marketing" element={<MarketingOverviewPage basePath="/admin/email-marketing" />} />
+        <Route path="email-marketing/campaigns" element={<CampaignsListPage basePath="/admin/email-marketing" />} />
+        <Route path="email-marketing/campaigns/new" element={<CampaignWizardPage basePath="/admin/email-marketing" />} />
+        <Route path="email-marketing/campaigns/:id/edit" element={<CampaignWizardPage basePath="/admin/email-marketing" />} />
+        <Route path="email-marketing/campaigns/:id/report" element={<CampaignReportPage basePath="/admin/email-marketing" />} />
+        <Route path="email-marketing/templates" element={<MarketingTemplatesPage />} />
+        <Route path="email-marketing/lists" element={<ContactListsPage />} />
+        <Route path="email-marketing/settings" element={<MarketingSettingsPage />} />
         <Route path="proposals/dashboard" element={<ProposalDashboardPage basePath="/admin/proposals" />} />
         <Route path="proposals" element={<ProposalsListPage basePath="/admin/proposals" />} />
         <Route path="proposals/new" element={<ProposalEditorPage basePath="/admin/proposals" />} />
@@ -177,6 +192,14 @@ export function AppRouter() {
         <Route path="notifications" element={<NotificationsView leadBasePath="/manager/leads" />} />
         <Route path="communication/email-templates" element={<EmailTemplatesPage title="Team Email Templates" description="Use permitted global templates and manage team templates." />} />
         <Route path="communication/history" element={<CommunicationHistoryPage leadBasePath="/manager/leads" title="Team Email History" description="Emails sent across your authorized websites and team." />} />
+        <Route path="email-marketing" element={<MarketingOverviewPage basePath="/manager/email-marketing" />} />
+        <Route path="email-marketing/campaigns" element={<CampaignsListPage basePath="/manager/email-marketing" />} />
+        <Route path="email-marketing/campaigns/new" element={<CampaignWizardPage basePath="/manager/email-marketing" />} />
+        <Route path="email-marketing/campaigns/:id/edit" element={<CampaignWizardPage basePath="/manager/email-marketing" />} />
+        <Route path="email-marketing/campaigns/:id/report" element={<CampaignReportPage basePath="/manager/email-marketing" />} />
+        <Route path="email-marketing/templates" element={<MarketingTemplatesPage />} />
+        <Route path="email-marketing/lists" element={<ContactListsPage />} />
+        <Route path="email-marketing/settings" element={<MarketingSettingsPage />} />
         <Route path="proposals/dashboard" element={<ProposalDashboardPage basePath="/manager/proposals" />} />
         <Route path="proposals" element={<ProposalsListPage basePath="/manager/proposals" />} />
         <Route path="proposals/new" element={<ProposalEditorPage basePath="/manager/proposals" />} />
@@ -219,6 +242,14 @@ export function AppRouter() {
         <Route path="notifications" element={<NotificationsView leadBasePath="/sales/leads" />} />
         <Route path="communication/history" element={<CommunicationHistoryPage leadBasePath="/sales/leads" title="My Emails" description="Emails you have sent to your assigned leads." />} />
         <Route path="communication/email-templates" element={<EmailTemplatesPage title="Available Email Templates" description="Browse and use approved templates or manage your personal templates." />} />
+        <Route path="email-marketing" element={<MarketingOverviewPage basePath="/sales/email-marketing" />} />
+        <Route path="email-marketing/campaigns" element={<CampaignsListPage basePath="/sales/email-marketing" />} />
+        <Route path="email-marketing/campaigns/new" element={<CampaignWizardPage basePath="/sales/email-marketing" />} />
+        <Route path="email-marketing/campaigns/:id/edit" element={<CampaignWizardPage basePath="/sales/email-marketing" />} />
+        <Route path="email-marketing/campaigns/:id/report" element={<CampaignReportPage basePath="/sales/email-marketing" />} />
+        <Route path="email-marketing/templates" element={<MarketingTemplatesPage />} />
+        <Route path="email-marketing/lists" element={<ContactListsPage />} />
+        <Route path="email-marketing/settings" element={<MarketingSettingsPage />} />
         <Route path="proposals" element={<ProposalsListPage basePath="/sales/proposals" />} />
         <Route path="proposals/new" element={<ProposalEditorPage basePath="/sales/proposals" />} />
         <Route path="proposals/:id" element={<ProposalDetailPage basePath="/sales/proposals" dealsBasePath="/sales/deals" invoicesBasePath="/sales/invoices" />} />

@@ -33,6 +33,7 @@ const rolePermissionRoutes = require('./modules/roles-permissions/rolePermission
 const dealRoutes = require('./modules/deals/deal.routes');
 const invoiceRoutes = require('./modules/invoices/invoice.routes');
 const paymentRoutes = require('./modules/payments/payment.routes');
+const emailMarketingRoutes = require('./modules/email-marketing/emailMarketing.routes');
 
 function createApp() {
   const app = express();
@@ -117,6 +118,8 @@ function createApp() {
   app.use('/api/deals', dealRoutes);
   app.use('/api/invoices', invoiceRoutes);
   app.use('/api/payments', paymentRoutes);
+  app.use('/api/email-marketing', emailMarketingRoutes);
+  app.use('/api/v1/email-marketing', emailMarketingRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

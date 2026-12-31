@@ -26,6 +26,9 @@ import {
   ShieldCheck,
   ListChecks,
   Building2,
+  Megaphone,
+  LayoutTemplate,
+  Send,
 } from 'lucide-react';
 import { AppShell } from '../../../components/ui/AppShell';
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -48,6 +51,13 @@ export function AdminLayout() {
     { to: '/admin/communication/history', label: 'Email History', icon: History },
     { to: '/admin/communication/providers', label: 'Email Settings', icon: PlugZap },
     { to: '/admin/communication/reports', label: 'Communication Reports', icon: BarChart3 },
+    { section: 'Email Marketing' },
+    { to: '/admin/email-marketing', label: 'Campaign Overview', icon: BarChart3, end: true },
+    { to: '/admin/email-marketing/campaigns', label: 'All Campaigns', icon: Megaphone, end: true },
+    { to: '/admin/email-marketing/campaigns/new', label: 'Create Campaign', icon: Send },
+    { to: '/admin/email-marketing/templates', label: 'Email Templates', icon: LayoutTemplate },
+    { to: '/admin/email-marketing/lists', label: 'Contact Lists', icon: Users },
+    { to: '/admin/email-marketing/settings', label: 'Sending Settings', icon: PlugZap },
     { section: 'Proposals & Quotations' },
     { to: '/admin/proposals/dashboard', label: 'Proposal Overview', icon: BarChart3 },
     { to: '/admin/proposals', label: 'All Proposals', icon: FileText, end: true },

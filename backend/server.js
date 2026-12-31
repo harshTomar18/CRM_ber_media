@@ -4,6 +4,7 @@ const { connectDB, disconnectDB } = require('./src/config/db');
 const { initSocket } = require('./src/config/socket');
 const { createApp } = require('./src/app');
 const { processPendingQueue } = require('./src/modules/communications/communication.service');
+const { processMarketingQueueBatch } = require('./src/modules/email-marketing/marketingQueue.worker');
 
 async function startServer() {
   validateEnv();
@@ -28,6 +29,20 @@ async function startServer() {
   }, env.commQueueIntervalMs);
   queueTimer.unref?.();
 
+  let marketingBusy = false;
+  const marketingTimer = setInterval(async () => {
+    if (marketingBusy) return;
+    marketingBusy = true;
+    try {
+      await processMarketingQueueBatch();
+    } catch (err) {
+      console.error('[EMAIL_MARKETING_QUEUE_ERROR]', err.message);
+    } finally {
+      marketingBusy = false;
+    }
+  }, 10000);
+  marketingTimer.unref?.();
+
   server.listen(env.port, () => {
     console.log(`Sales CRM API running on http://localhost:${env.port}`);
   });
@@ -35,6 +50,7 @@ async function startServer() {
   const shutdown = async (signal) => {
     console.log(`\n${signal} received, shutting down gracefully...`);
     clearInterval(queueTimer);
+    clearInterval(marketingTimer);
     server.close(async () => {
       await disconnectDB();
       process.exit(0);
