@@ -42,6 +42,32 @@ const testSettings = asyncHandler(async (req, res) => {
   res.json({ success: result.ok, data: result });
 });
 
+// Multiple SMTP Sender Profiles
+const listSenderProfiles = asyncHandler(async (_req, res) => {
+  const data = await service.listSenderProfiles();
+  res.json({ success: true, data });
+});
+
+const createSenderProfile = asyncHandler(async (req, res) => {
+  const item = await service.createSenderProfile(req.body, req.user);
+  res.status(201).json({ success: true, data: { item } });
+});
+
+const updateSenderProfile = asyncHandler(async (req, res) => {
+  const item = await service.updateSenderProfile(req.params.id, req.body);
+  res.json({ success: true, data: { item } });
+});
+
+const deleteSenderProfile = asyncHandler(async (req, res) => {
+  const data = await service.deleteSenderProfile(req.params.id);
+  res.json({ success: true, data });
+});
+
+const testSenderProfile = asyncHandler(async (req, res) => {
+  const result = await service.testSenderProfile(req.params.id, { testTo: req.body?.testTo || '' });
+  res.json({ success: result.ok, data: result });
+});
+
 // Templates
 const listTemplates = asyncHandler(async (req, res) => {
   const data = await service.listTemplates(req.query, req.user);
@@ -242,6 +268,11 @@ module.exports = {
   getSettings,
   updateSettings,
   testSettings,
+  listSenderProfiles,
+  createSenderProfile,
+  updateSenderProfile,
+  deleteSenderProfile,
+  testSenderProfile,
   listTemplates,
   getTemplate,
   createTemplate,

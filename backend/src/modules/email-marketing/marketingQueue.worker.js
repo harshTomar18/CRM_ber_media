@@ -5,6 +5,7 @@ const EmailCampaignEvent = require('./models/emailCampaignEvent.model');
 const EmailSuppression = require('./models/emailSuppression.model');
 const EmailConsent = require('./models/emailConsent.model');
 const MarketingProviderSetting = require('./models/marketingProviderSetting.model');
+const MarketingSenderProfile = require('./models/marketingSenderProfile.model');
 const { getDecryptedEmailConfig } = require('../communication-providers/communicationProvider.service');
 const { env } = require('../../config/env');
 const { decryptSecret } = require('../../utils/encryption');
@@ -70,6 +71,29 @@ async function getDecryptedMarketingConfig() {
     sesSecretAccessKey: decryptSecret(doc.sesSecretAccessKeyEncrypted || ''),
     sesWebhookSecret: decryptSecret(doc.sesWebhookSecretEncrypted || ''),
     publicBaseUrl,
+  };
+}
+
+async function resolveConfigForCampaign(campaign, baseConfig) {
+  const profileId = campaign?.senderProfileId?._id || campaign?.senderProfileId || null;
+  if (!profileId) return baseConfig;
+
+  const profile = await MarketingSenderProfile.findOne({ _id: profileId, isActive: true })
+    .select('+smtpPassEncrypted')
+    .lean();
+  if (!profile) return baseConfig;
+
+  return {
+    ...baseConfig,
+    activeProvider: 'smtp',
+    smtpHost: profile.smtpHost,
+    smtpPort: profile.smtpPort || 465,
+    smtpSecure: Boolean(profile.smtpSecure),
+    smtpUser: profile.smtpUser || profile.senderEmail,
+    smtpPass: decryptSecret(profile.smtpPassEncrypted || ''),
+    senderEmail: profile.senderEmail,
+    senderName: profile.senderName || baseConfig.senderName,
+    replyToEmail: profile.replyToEmail || baseConfig.replyToEmail,
   };
 }
 
@@ -206,6 +230,7 @@ async function processMarketingQueueBatch() {
     for (const campaign of activeCampaigns) {
       if (processed >= batchLimit) break;
 
+      const campaignConfig = await resolveConfigForCampaign(campaign, config);
       const remainingSlots = batchLimit - processed;
       for (let i = 0; i < remainingSlots; i += 1) {
         // Re-check campaign is still sending (supports immediate pause/cancel!)
@@ -294,12 +319,12 @@ async function processMarketingQueueBatch() {
         });
 
         try {
-          const result = await sendMarketingEmail(config, {
+          const result = await sendMarketingEmail(campaignConfig, {
             to: recipient.email,
             toName: recipient.fullName || recipient.firstName || '',
-            fromEmail: campaign.senderEmail || config.senderEmail,
-            fromName: campaign.senderName || config.senderName,
-            replyTo: campaign.replyToEmail || config.replyToEmail,
+            fromEmail: campaign.senderEmail || campaignConfig.senderEmail,
+            fromName: campaign.senderName || campaignConfig.senderName,
+            replyTo: campaign.replyToEmail || campaignConfig.replyToEmail,
             subject,
             html,
             text,
@@ -308,7 +333,7 @@ async function processMarketingQueueBatch() {
           });
 
           recipient.status = 'accepted';
-          recipient.provider = result.provider || config.activeProvider;
+          recipient.provider = result.provider || campaignConfig.activeProvider;
           recipient.providerMessageId = result.providerMessageId || null;
           recipient.sentAt = new Date();
           recipient.lastActivityAt = new Date();
@@ -377,6 +402,7 @@ async function processMarketingQueueBatch() {
 
 module.exports = {
   getDecryptedMarketingConfig,
+  resolveConfigForCampaign,
   recalculateCampaignStats,
   processMarketingQueueBatch,
   activateDueScheduledCampaigns,

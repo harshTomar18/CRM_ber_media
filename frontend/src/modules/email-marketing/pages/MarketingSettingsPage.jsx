@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Save, Send, Copy, Check } from 'lucide-react';
+import { Save, Send, Copy, Check, Plus, Trash2, Edit2 } from 'lucide-react';
 import { apiClient } from '../../../services/api/apiClient';
 import { useToast } from '../../../app/providers/ToastProvider';
 import { PageHeader } from '../../../components/ui/PageHeader';
@@ -9,8 +9,24 @@ import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Textarea } from '../../../components/ui/Textarea';
 import { StatusBadge } from '../../../components/ui/Badge';
+import { Modal } from '../../../components/modals/Modal';
+import { ConfirmDialog } from '../../../components/modals/ConfirmDialog';
 import { PageLoader } from '../../../components/feedback/LoadingSkeleton';
 import { extractErrorMessage } from '../../../utils/format';
+
+const EMPTY_PROFILE = {
+  label: '',
+  senderName: '',
+  senderEmail: '',
+  replyToEmail: '',
+  smtpHost: 'smtp.gmail.com',
+  smtpPort: 465,
+  smtpSecure: true,
+  smtpUser: '',
+  smtpPass: '',
+  isDefault: false,
+  isActive: true,
+};
 
 export function MarketingSettingsPage() {
   const toast = useToast();
@@ -20,6 +36,12 @@ export function MarketingSettingsPage() {
   const [testTo, setTestTo] = useState('');
   const [copied, setCopied] = useState('');
   const [settings, setSettings] = useState(null);
+  const [profiles, setProfiles] = useState([]);
+  const [profileModal, setProfileModal] = useState({ open: false, editing: null });
+  const [profileForm, setProfileForm] = useState(EMPTY_PROFILE);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [testingProfileId, setTestingProfileId] = useState('');
+  const [deleteProfile, setDeleteProfile] = useState(null);
   const [secrets, setSecrets] = useState({
     sendgridApiKey: '',
     sendgridWebhookSecret: '',
@@ -32,14 +54,90 @@ export function MarketingSettingsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const { data } = await apiClient.get('/v1/email-marketing/settings');
-      setSettings(data?.data?.settings);
+      const [sRes, pRes] = await Promise.all([
+        apiClient.get('/v1/email-marketing/settings'),
+        apiClient.get('/v1/email-marketing/sender-profiles'),
+      ]);
+      setSettings(sRes.data?.data?.settings);
+      setProfiles(pRes.data?.data?.items || []);
     } catch (err) {
       toast.error(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
   }, [toast]);
+
+  const openNewProfile = () => {
+    setProfileForm(EMPTY_PROFILE);
+    setProfileModal({ open: true, editing: null });
+  };
+
+  const openEditProfile = (p) => {
+    setProfileForm({
+      label: p.label || '',
+      senderName: p.senderName || '',
+      senderEmail: p.senderEmail || '',
+      replyToEmail: p.replyToEmail || '',
+      smtpHost: p.smtpHost || '',
+      smtpPort: p.smtpPort || 465,
+      smtpSecure: Boolean(p.smtpSecure),
+      smtpUser: p.smtpUser || '',
+      smtpPass: '',
+      isDefault: Boolean(p.isDefault),
+      isActive: p.isActive !== false,
+    });
+    setProfileModal({ open: true, editing: p });
+  };
+
+  const handleSaveProfile = async () => {
+    if (!profileForm.label.trim() || !profileForm.senderEmail.trim() || !profileForm.smtpHost.trim()) {
+      return toast.error('Label, sender email, and SMTP host are required');
+    }
+    setSavingProfile(true);
+    try {
+      const payload = { ...profileForm, smtpPort: Number(profileForm.smtpPort) || 465 };
+      if (!payload.smtpPass) delete payload.smtpPass;
+      if (profileModal.editing) {
+        await apiClient.patch(`/v1/email-marketing/sender-profiles/${profileModal.editing._id}`, payload);
+        toast.success('SMTP sender account updated');
+      } else {
+        await apiClient.post('/v1/email-marketing/sender-profiles', payload);
+        toast.success('SMTP sender account added');
+      }
+      setProfileModal({ open: false, editing: null });
+      load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleTestProfile = async (p) => {
+    setTestingProfileId(p._id);
+    try {
+      const { data } = await apiClient.post(`/v1/email-marketing/sender-profiles/${p._id}/test`, { testTo: testTo.trim() });
+      if (data.data?.ok) toast.success(data.data.message);
+      else toast.error(data.data?.message || 'SMTP test failed');
+      load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setTestingProfileId('');
+    }
+  };
+
+  const handleDeleteProfile = async () => {
+    if (!deleteProfile) return;
+    try {
+      await apiClient.delete(`/v1/email-marketing/sender-profiles/${deleteProfile._id}`);
+      toast.success('SMTP sender account deleted');
+      setDeleteProfile(null);
+      load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    }
+  };
 
   useEffect(() => {
     load();
@@ -216,6 +314,47 @@ export function MarketingSettingsPage() {
         </SectionCard>
       </div>
 
+      <SectionCard
+        title="Multiple SMTP Sender Accounts"
+        subtitle="Add as many SMTP/email accounts as you want — pick which SMTP account to shoot from when creating any campaign."
+        action={<Button size="sm" icon={Plus} onClick={openNewProfile}>Add SMTP Account</Button>}
+      >
+        {profiles.length === 0 ? (
+          <p className="text-xs text-slate-500">No extra SMTP accounts added yet. Campaigns will use the default provider above until you add one.</p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {profiles.map((p) => (
+              <div key={p._id} className="rounded-xl border border-slate-200 p-4 space-y-2">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-semibold text-slate-900 truncate">{p.label}</p>
+                      {p.isDefault && <StatusBadge tone="indigo">Default</StatusBadge>}
+                      {!p.isActive && <StatusBadge tone="slate">Inactive</StatusBadge>}
+                    </div>
+                    <p className="text-xs text-slate-600 truncate">{p.senderName ? `${p.senderName} <${p.senderEmail}>` : p.senderEmail}</p>
+                    <p className="text-[11px] text-slate-400 font-mono">{p.smtpHost}:{p.smtpPort} {p.smtpSecure ? '(SSL)' : '(TLS)'}</p>
+                  </div>
+                  <StatusBadge tone={p.lastTestStatus === 'ok' ? 'green' : p.lastTestStatus === 'error' ? 'red' : 'slate'}>
+                    {p.lastTestStatus === 'ok' ? 'OK' : p.lastTestStatus === 'error' ? 'Error' : 'Untested'}
+                  </StatusBadge>
+                </div>
+                {p.lastTestMessage && (
+                  <p className={`text-[11px] truncate ${p.lastTestStatus === 'error' ? 'text-red-600' : 'text-emerald-700'}`} title={p.lastTestMessage}>
+                    {p.lastTestMessage}
+                  </p>
+                )}
+                <div className="flex items-center gap-1.5 pt-2 border-t border-slate-100">
+                  <Button size="sm" variant="secondary" icon={Send} loading={testingProfileId === p._id} onClick={() => handleTestProfile(p)}>Test</Button>
+                  <Button size="sm" variant="ghost" icon={Edit2} onClick={() => openEditProfile(p)}>Edit</Button>
+                  <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setDeleteProfile(p)} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </SectionCard>
+
       <SectionCard title="SPF, DKIM & DMARC Setup Guide" subtitle="Add these DNS records at your domain registrar / Cloudflare for maximum inbox deliverability.">
         <div className="space-y-3">
           {(settings.dnsRecords || []).map((rec) => (
@@ -230,6 +369,44 @@ export function MarketingSettingsPage() {
           ))}
         </div>
       </SectionCard>
+
+      <Modal
+        open={profileModal.open}
+        onClose={() => setProfileModal({ open: false, editing: null })}
+        title={profileModal.editing ? `Edit SMTP: ${profileModal.editing.label}` : 'Add SMTP Sender Account'}
+        description="Credentials are encrypted with AES-256-GCM at rest and never exposed back to the browser."
+        size="md"
+        footer={<><Button variant="secondary" onClick={() => setProfileModal({ open: false, editing: null })}>Cancel</Button><Button loading={savingProfile} onClick={handleSaveProfile}>{profileModal.editing ? 'Save Changes' : 'Add Account'}</Button></>}
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <Input label="Account Label" required placeholder="e.g. Sales Gmail / Marketing SMTP" value={profileForm.label} onChange={(e) => setProfileForm((f) => ({ ...f, label: e.target.value }))} />
+          <Input label="Sender Display Name" placeholder="e.g. The BER Media" value={profileForm.senderName} onChange={(e) => setProfileForm((f) => ({ ...f, senderName: e.target.value }))} />
+          <Input label="Sender Email" type="email" required placeholder="sales@yourdomain.com" value={profileForm.senderEmail} onChange={(e) => setProfileForm((f) => ({ ...f, senderEmail: e.target.value }))} />
+          <Input label="Reply-To Email (optional)" type="email" placeholder="support@yourdomain.com" value={profileForm.replyToEmail} onChange={(e) => setProfileForm((f) => ({ ...f, replyToEmail: e.target.value }))} />
+          <Input label="SMTP Host" required placeholder="smtp.gmail.com" value={profileForm.smtpHost} onChange={(e) => setProfileForm((f) => ({ ...f, smtpHost: e.target.value }))} />
+          <Input label="SMTP Port" type="number" value={profileForm.smtpPort} onChange={(e) => setProfileForm((f) => ({ ...f, smtpPort: Number(e.target.value), smtpSecure: Number(e.target.value) === 465 }))} />
+          <Input label="SMTP Username" placeholder="Usually same as sender email" value={profileForm.smtpUser} onChange={(e) => setProfileForm((f) => ({ ...f, smtpUser: e.target.value }))} />
+          <Input label={`SMTP Password ${profileModal.editing?.hasSmtpPass ? '(saved — leave blank to keep)' : '*'}`} type="password" placeholder="App password / SMTP password" value={profileForm.smtpPass} onChange={(e) => setProfileForm((f) => ({ ...f, smtpPass: e.target.value }))} />
+          <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={profileForm.smtpSecure} onChange={(e) => setProfileForm((f) => ({ ...f, smtpSecure: e.target.checked }))} />
+            Use SSL/TLS (port 465)
+          </label>
+          <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={profileForm.isDefault} onChange={(e) => setProfileForm((f) => ({ ...f, isDefault: e.target.checked }))} />
+            Set as Default SMTP
+          </label>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteProfile)}
+        onClose={() => setDeleteProfile(null)}
+        onConfirm={handleDeleteProfile}
+        title="Delete SMTP Account?"
+        message={`Remove "${deleteProfile?.label || ''}"? Campaigns using it will fall back to the default provider.`}
+        confirmLabel="Delete"
+        variant="danger"
+      />
     </div>
   );
 }

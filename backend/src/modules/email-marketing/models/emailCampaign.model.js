@@ -9,6 +9,7 @@ const emailCampaignSchema = new mongoose.Schema(
     senderName: { type: String, default: '', trim: true, maxlength: 140 },
     senderEmail: { type: String, default: '', trim: true, lowercase: true, maxlength: 180 },
     replyToEmail: { type: String, default: '', trim: true, lowercase: true, maxlength: 180 },
+    senderProfileId: { type: mongoose.Schema.Types.ObjectId, ref: 'MarketingSenderProfile', default: null },
 
     templateId: { type: mongoose.Schema.Types.ObjectId, ref: 'MarketingEmailTemplate', default: null },
     templateName: { type: String, default: '' },

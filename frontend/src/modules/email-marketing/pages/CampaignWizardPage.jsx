@@ -31,6 +31,7 @@ export function CampaignWizardPage({ basePath }) {
   const [templates, setTemplates] = useState([]);
   const [lists, setLists] = useState([]);
   const [groups, setGroups] = useState([]);
+  const [senderProfiles, setSenderProfiles] = useState([]);
   const [websites, setWebsites] = useState([]);
   const [saving, setSaving] = useState(false);
 
@@ -39,6 +40,7 @@ export function CampaignWizardPage({ basePath }) {
     description: '',
     subject: '',
     previewText: '',
+    senderProfileId: '',
     senderName: '',
     senderEmail: '',
     replyToEmail: '',
@@ -61,15 +63,17 @@ export function CampaignWizardPage({ basePath }) {
 
   const loadMeta = useCallback(async () => {
     try {
-      const [tRes, lRes, gRes, wRes] = await Promise.all([
+      const [tRes, lRes, gRes, spRes, wRes] = await Promise.all([
         apiClient.get('/v1/email-marketing/templates?limit=100'),
         apiClient.get('/v1/email-marketing/lists?limit=100'),
         apiClient.get('/v1/email-marketing/groups?limit=100'),
+        apiClient.get('/v1/email-marketing/sender-profiles').catch(() => ({ data: { data: { items: [] } } })),
         apiClient.get('/websites/options'),
       ]);
       setTemplates(tRes.data?.data?.items || []);
       setLists(lRes.data?.data?.items || []);
       setGroups(gRes.data?.data?.items || []);
+      setSenderProfiles((spRes.data?.data?.items || []).filter((p) => p.isActive !== false));
       setWebsites(wRes.data?.data?.items || []);
       if (isEdit) {
         const cRes = await apiClient.get(`/v1/email-marketing/campaigns/${id}`);
@@ -80,6 +84,7 @@ export function CampaignWizardPage({ basePath }) {
             description: c.description || '',
             subject: c.subject || '',
             previewText: c.previewText || '',
+            senderProfileId: c.senderProfileId?._id || c.senderProfileId || '',
             senderName: c.senderName || '',
             senderEmail: c.senderEmail || '',
             replyToEmail: c.replyToEmail || '',
@@ -109,7 +114,7 @@ export function CampaignWizardPage({ basePath }) {
     }
     setSaving(true);
     try {
-      const payload = { ...form, websiteId: form.websiteId || null, templateId: form.templateId || null };
+      const payload = { ...form, senderProfileId: form.senderProfileId || null, websiteId: form.websiteId || null, templateId: form.templateId || null };
       if (campaignId) {
         const { data } = await apiClient.patch(`/v1/email-marketing/campaigns/${campaignId}`, payload);
         if (!silent) toast.success('Draft saved');
@@ -252,7 +257,31 @@ export function CampaignWizardPage({ basePath }) {
             <Select label="Website Scope (optional)" placeholder="All / General" value={form.websiteId} onChange={(e) => setForm((f) => ({ ...f, websiteId: e.target.value }))} options={websites.map((w) => ({ value: w._id, label: w.name }))} />
             <Input label="Email Subject" required placeholder="e.g. Special Year-End Offer for {{firstName}}" value={form.subject} onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))} />
             <Input label="Preview Text" placeholder="Short text shown beside subject in inbox..." value={form.previewText} onChange={(e) => setForm((f) => ({ ...f, previewText: e.target.value }))} />
-            <Input label="Sender Name (optional override)" placeholder="Uses Sending Settings default" value={form.senderName} onChange={(e) => setForm((f) => ({ ...f, senderName: e.target.value }))} />
+            <Select
+              label="Send From (SMTP / Sender Account)"
+              placeholder="Default Sending Provider (SES / SendGrid / SMTP)"
+              value={form.senderProfileId}
+              onChange={(e) => {
+                const pid = e.target.value;
+                const prof = senderProfiles.find((p) => p._id === pid);
+                setForm((f) => ({
+                  ...f,
+                  senderProfileId: pid,
+                  ...(prof
+                    ? {
+                        senderName: prof.senderName || f.senderName,
+                        senderEmail: prof.senderEmail || f.senderEmail,
+                        replyToEmail: prof.replyToEmail || f.replyToEmail,
+                      }
+                    : {}),
+                }));
+              }}
+              options={senderProfiles.map((p) => ({
+                value: p._id,
+                label: `${p.label} — ${p.senderEmail}${p.isDefault ? ' (Default)' : ''}`,
+              }))}
+            />
+            <Input label="Sender Name (optional override)" placeholder="Uses selected SMTP default" value={form.senderName} onChange={(e) => setForm((f) => ({ ...f, senderName: e.target.value }))} />
             <Input label="Sender Email (optional override)" type="email" placeholder="Uses Sending Settings default" value={form.senderEmail} onChange={(e) => setForm((f) => ({ ...f, senderEmail: e.target.value }))} />
             <Input label="Reply-To Email (optional)" type="email" placeholder="replies@yourdomain.com" value={form.replyToEmail} onChange={(e) => setForm((f) => ({ ...f, replyToEmail: e.target.value }))} />
             <Textarea label="Campaign Description" rows={2} placeholder="Internal note about this campaign..." value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />

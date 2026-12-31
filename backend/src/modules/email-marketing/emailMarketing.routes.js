@@ -40,6 +40,13 @@ router.get('/settings', requirePermission(PERMISSIONS.EM_MANAGE_SETTINGS), contr
 router.patch('/settings', requirePermission(PERMISSIONS.EM_MANAGE_SETTINGS), controller.updateSettings);
 router.post('/settings/test', requirePermission(PERMISSIONS.EM_MANAGE_SETTINGS), controller.testSettings);
 
+// Multiple SMTP Sender Accounts (choose per campaign)
+router.get('/sender-profiles', requirePermission(PERMISSIONS.EM_VIEW), controller.listSenderProfiles);
+router.post('/sender-profiles', requirePermission(PERMISSIONS.EM_MANAGE_SETTINGS), controller.createSenderProfile);
+router.patch('/sender-profiles/:id', requirePermission(PERMISSIONS.EM_MANAGE_SETTINGS), controller.updateSenderProfile);
+router.delete('/sender-profiles/:id', requirePermission(PERMISSIONS.EM_MANAGE_SETTINGS), controller.deleteSenderProfile);
+router.post('/sender-profiles/:id/test', requirePermission(PERMISSIONS.EM_MANAGE_SETTINGS), controller.testSenderProfile);
+
 // Visual Email Templates
 router.get('/templates', requirePermission(PERMISSIONS.EM_VIEW), controller.listTemplates);
 router.get('/templates/:id', requirePermission(PERMISSIONS.EM_VIEW), controller.getTemplate);

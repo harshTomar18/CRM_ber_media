@@ -13,6 +13,7 @@ const EmailSuppression = require('./models/emailSuppression.model');
 const EmailCampaignRecipient = require('./models/emailCampaignRecipient.model');
 const EmailCampaignEvent = require('./models/emailCampaignEvent.model');
 const MarketingProviderSetting = require('./models/marketingProviderSetting.model');
+const MarketingSenderProfile = require('./models/marketingSenderProfile.model');
 const Lead = require('../leads/lead.model');
 const Client = require('../clients/client.model');
 const { ROLES } = require('../../constants/roles');
@@ -30,6 +31,7 @@ const {
 } = require('./marketingTemplateCompiler');
 const {
   getDecryptedMarketingConfig,
+  resolveConfigForCampaign,
   recalculateCampaignStats,
 } = require('./marketingQueue.worker');
 
@@ -224,6 +226,122 @@ async function testProviderConnection({ testTo = '' } = {}) {
     const msg = String(err.message || 'Provider connection failed').slice(0, 380);
     await MarketingProviderSetting.updateOne(
       { key: 'global' },
+      { $set: { lastTestedAt: new Date(), lastTestStatus: 'error', lastTestMessage: msg } }
+    );
+    return { ok: false, message: msg };
+  }
+}
+
+/* =========================================================================
+   1B. MULTIPLE SMTP SENDER PROFILES (Per-Campaign SMTP Selection)
+   ========================================================================= */
+
+function toPublicSenderProfile(doc) {
+  if (!doc) return doc;
+  const o = typeof doc.toObject === 'function' ? doc.toObject() : { ...doc };
+  return {
+    _id: o._id,
+    label: o.label,
+    senderName: o.senderName || '',
+    senderEmail: o.senderEmail,
+    replyToEmail: o.replyToEmail || '',
+    smtpHost: o.smtpHost,
+    smtpPort: o.smtpPort || 465,
+    smtpSecure: Boolean(o.smtpSecure),
+    smtpUser: o.smtpUser || '',
+    hasSmtpPass: Boolean(o.smtpPassEncrypted),
+    isDefault: Boolean(o.isDefault),
+    isActive: o.isActive !== false,
+    lastTestedAt: o.lastTestedAt || null,
+    lastTestStatus: o.lastTestStatus || 'untested',
+    lastTestMessage: o.lastTestMessage || '',
+    createdAt: o.createdAt,
+  };
+}
+
+async function listSenderProfiles() {
+  const docs = await MarketingSenderProfile.find({})
+    .select('+smtpPassEncrypted')
+    .sort({ isDefault: -1, createdAt: -1 })
+    .lean();
+  return { items: docs.map(toPublicSenderProfile) };
+}
+
+async function createSenderProfile(payload, actor) {
+  if (!payload.label?.trim()) throw new ApiError(400, 'Account label is required');
+  if (!isValidEmail(payload.senderEmail)) throw new ApiError(400, 'Valid sender email is required');
+  if (!payload.smtpHost?.trim()) throw new ApiError(400, 'SMTP host is required');
+  if (payload.isDefault) {
+    await MarketingSenderProfile.updateMany({}, { $set: { isDefault: false } });
+  }
+  const doc = await MarketingSenderProfile.create({
+    label: payload.label.trim(),
+    senderName: payload.senderName || '',
+    senderEmail: normEmail(payload.senderEmail),
+    replyToEmail: payload.replyToEmail ? normEmail(payload.replyToEmail) : '',
+    smtpHost: payload.smtpHost.trim(),
+    smtpPort: Number(payload.smtpPort) || 465,
+    smtpSecure: payload.smtpSecure !== undefined ? Boolean(payload.smtpSecure) : Number(payload.smtpPort) === 465,
+    smtpUser: payload.smtpUser || normEmail(payload.senderEmail),
+    smtpPassEncrypted: payload.smtpPass ? encryptSecret(payload.smtpPass) : '',
+    isDefault: Boolean(payload.isDefault),
+    isActive: payload.isActive !== false,
+    createdBy: actor._id,
+  });
+  const fresh = await MarketingSenderProfile.findById(doc._id).select('+smtpPassEncrypted').lean();
+  return toPublicSenderProfile(fresh);
+}
+
+async function updateSenderProfile(id, payload) {
+  const doc = await MarketingSenderProfile.findById(id).select('+smtpPassEncrypted');
+  if (!doc) throw new ApiError(404, 'SMTP sender account not found');
+  if (payload.isDefault) {
+    await MarketingSenderProfile.updateMany({ _id: { $ne: doc._id } }, { $set: { isDefault: false } });
+  }
+  for (const f of ['label', 'senderName', 'senderEmail', 'replyToEmail', 'smtpHost', 'smtpPort', 'smtpSecure', 'smtpUser', 'isDefault', 'isActive']) {
+    if (payload[f] !== undefined) doc[f] = f === 'senderEmail' || f === 'replyToEmail' ? (payload[f] ? normEmail(payload[f]) : '') : payload[f];
+  }
+  if (payload.smtpPass) doc.smtpPassEncrypted = encryptSecret(payload.smtpPass);
+  await doc.save();
+  const fresh = await MarketingSenderProfile.findById(doc._id).select('+smtpPassEncrypted').lean();
+  return toPublicSenderProfile(fresh);
+}
+
+async function deleteSenderProfile(id) {
+  const doc = await MarketingSenderProfile.findByIdAndDelete(id).lean();
+  if (!doc) throw new ApiError(404, 'SMTP sender account not found');
+  return { deleted: true };
+}
+
+async function testSenderProfile(id, { testTo = '' } = {}) {
+  const doc = await MarketingSenderProfile.findById(id).select('+smtpPassEncrypted').lean();
+  if (!doc) throw new ApiError(404, 'SMTP sender account not found');
+  const baseCfg = await getDecryptedMarketingConfig();
+  const cfg = await resolveConfigForCampaign({ senderProfileId: doc._id }, baseCfg);
+  try {
+    const verified = await verifyMarketingProvider(cfg);
+    let message = verified.message;
+    if (testTo && isValidEmail(testTo)) {
+      const res = await sendMarketingEmail(cfg, {
+        to: normEmail(testTo),
+        fromEmail: cfg.senderEmail,
+        fromName: cfg.senderName,
+        replyTo: cfg.replyToEmail,
+        subject: `SMTP Test — ${doc.label}`,
+        html: `<p>Test email sent successfully from <strong>${doc.senderEmail}</strong> (${doc.label}).</p>`,
+        text: `Test email sent successfully from ${doc.senderEmail} (${doc.label}).`,
+      });
+      message = `${verified.message} · Test email accepted (${res.providerMessageId || 'OK'})`;
+    }
+    await MarketingSenderProfile.updateOne(
+      { _id: doc._id },
+      { $set: { lastTestedAt: new Date(), lastTestStatus: 'ok', lastTestMessage: message.slice(0, 380) } }
+    );
+    return { ok: true, message };
+  } catch (err) {
+    const msg = String(err.message || 'SMTP test failed').slice(0, 380);
+    await MarketingSenderProfile.updateOne(
+      { _id: doc._id },
       { $set: { lastTestedAt: new Date(), lastTestStatus: 'error', lastTestMessage: msg } }
     );
     return { ok: false, message: msg };
@@ -985,6 +1103,7 @@ async function createCampaign(payload, actor) {
     senderName: payload.senderName || cfg.senderName || '',
     senderEmail: payload.senderEmail || cfg.senderEmail || '',
     replyToEmail: payload.replyToEmail || cfg.replyToEmail || '',
+    senderProfileId: payload.senderProfileId || null,
     templateId: payload.templateId || null,
     templateName: compiled.templateName,
     compiledHtml: compiled.html || payload.compiledHtml || '',
@@ -1013,7 +1132,7 @@ async function updateCampaign(id, payload, actor) {
     throw new ApiError(400, `Cannot edit campaign while status is "${c.status}"`);
   }
 
-  for (const f of ['name', 'description', 'subject', 'previewText', 'senderName', 'senderEmail', 'replyToEmail', 'listIds', 'groupIds', 'includeCrmLeads', 'includeCrmCustomers', 'audienceFilters', 'websiteId']) {
+  for (const f of ['name', 'description', 'subject', 'previewText', 'senderName', 'senderEmail', 'replyToEmail', 'senderProfileId', 'listIds', 'groupIds', 'includeCrmLeads', 'includeCrmCustomers', 'audienceFilters', 'websiteId']) {
     if (payload[f] !== undefined) c[f] = payload[f];
   }
   if (payload.templateId !== undefined) {
@@ -1047,7 +1166,8 @@ async function sendTestCampaignEmail(id, toEmail, actor) {
   const c = await getCampaign(id, actor);
   const target = normEmail(toEmail);
   if (!isValidEmail(target)) throw new ApiError(400, 'Valid test email address required');
-  const cfg = await getDecryptedMarketingConfig();
+  const baseCfg = await getDecryptedMarketingConfig();
+  const cfg = await resolveConfigForCampaign(c, baseCfg);
   if (!c.subject) throw new ApiError(400, 'Campaign subject is required');
 
   const compiled = c.templateId
@@ -1576,6 +1696,11 @@ module.exports = {
   getSettings,
   updateSettings,
   testProviderConnection,
+  listSenderProfiles,
+  createSenderProfile,
+  updateSenderProfile,
+  deleteSenderProfile,
+  testSenderProfile,
   listTemplates,
   getTemplate,
   createTemplate,
