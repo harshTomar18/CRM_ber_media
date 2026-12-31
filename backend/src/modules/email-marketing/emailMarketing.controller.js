@@ -89,6 +89,26 @@ const listContactLists = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+const listContactGroups = asyncHandler(async (req, res) => {
+  const data = await service.listContactGroups(req.query, req.user);
+  res.json({ success: true, data });
+});
+
+const createContactGroup = asyncHandler(async (req, res) => {
+  const group = await service.createContactGroup(req.body, req.user);
+  res.status(201).json({ success: true, data: { group } });
+});
+
+const updateContactGroup = asyncHandler(async (req, res) => {
+  const group = await service.updateContactGroup(req.params.id, req.body, req.user);
+  res.json({ success: true, data: { group } });
+});
+
+const deleteContactGroup = asyncHandler(async (req, res) => {
+  const data = await service.deleteContactGroup(req.params.id, req.user);
+  res.json({ success: true, data });
+});
+
 const getContactList = asyncHandler(async (req, res) => {
   const data = await service.getContactList(req.params.id, req.query, req.user);
   res.json({ success: true, data });
@@ -231,6 +251,10 @@ module.exports = {
   uploadAsset,
   getAsset,
   listContactLists,
+  listContactGroups,
+  createContactGroup,
+  updateContactGroup,
+  deleteContactGroup,
   getContactList,
   createContactList,
   deleteContactList,

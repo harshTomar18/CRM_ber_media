@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 const EmailCampaign = require('./models/emailCampaign.model');
 const MarketingEmailTemplate = require('./models/marketingTemplate.model');
 const EmailContactList = require('./models/emailContactList.model');
+const EmailContactGroup = require('./models/emailContactGroup.model');
 const EmailContact = require('./models/emailContact.model');
 const EmailConsent = require('./models/emailConsent.model');
 const EmailSuppression = require('./models/emailSuppression.model');
@@ -658,13 +659,99 @@ async function removeSuppression(id) {
    4. AUDIENCE RESOLUTION (Duplicate + Invalid + Unsubscribed + Consent Safe)
    ========================================================================= */
 
+async function listContactGroups(query, actor) {
+  const { page, limit, skip } = parsePagination(query);
+  const filter = await buildScopeFilter(actor, 'ownerId');
+  if (query.search) filter.name = new RegExp(escapeRegex(query.search), 'i');
+  const [items, total] = await Promise.all([
+    EmailContactGroup.find(filter)
+      .populate('listIds', 'name totalContacts subscribedContacts')
+      .populate('websiteId', 'name domain')
+      .populate('ownerId', 'name email')
+      .sort({ updatedAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    EmailContactGroup.countDocuments(filter),
+  ]);
+  const enriched = items.map((g) => ({
+    ...g,
+    totalContacts: (g.listIds || []).reduce((sum, l) => sum + (l?.totalContacts || 0), 0),
+    subscribedContacts: (g.listIds || []).reduce((sum, l) => sum + (l?.subscribedContacts || 0), 0),
+  }));
+  return { items: enriched, pagination: buildPaginationMeta(total, page, limit) };
+}
+
+async function createContactGroup(payload, actor) {
+  if (!payload.name?.trim()) throw new ApiError(400, 'Group name is required');
+  const listIds = Array.isArray(payload.listIds)
+    ? payload.listIds.filter((x) => mongoose.Types.ObjectId.isValid(String(x)))
+    : [];
+  const doc = await EmailContactGroup.create({
+    name: payload.name.trim(),
+    description: payload.description || '',
+    color: payload.color || '#4f46e5',
+    listIds,
+    websiteId: payload.websiteId || null,
+    ownerId: actor._id,
+    teamManagerId: actor.role === ROLES.SALES_MANAGER ? actor._id : actor.managerId || null,
+  });
+  const fresh = await EmailContactGroup.findById(doc._id)
+    .populate('listIds', 'name totalContacts subscribedContacts')
+    .lean();
+  return fresh;
+}
+
+async function updateContactGroup(id, payload, actor) {
+  const doc = await EmailContactGroup.findOne({ _id: id, isDeleted: false });
+  if (!doc) throw new ApiError(404, 'Contact group not found');
+  if (!(await canAccessDoc(actor, doc, 'ownerId'))) throw new ApiError(403, 'Access denied');
+  if (payload.name !== undefined) doc.name = String(payload.name).trim();
+  if (payload.description !== undefined) doc.description = payload.description;
+  if (payload.color !== undefined) doc.color = payload.color;
+  if (payload.websiteId !== undefined) doc.websiteId = payload.websiteId || null;
+  if (Array.isArray(payload.listIds)) {
+    doc.listIds = payload.listIds.filter((x) => mongoose.Types.ObjectId.isValid(String(x)));
+  }
+  await doc.save();
+  return EmailContactGroup.findById(doc._id)
+    .populate('listIds', 'name totalContacts subscribedContacts')
+    .lean();
+}
+
+async function deleteContactGroup(id, actor) {
+  const doc = await EmailContactGroup.findOne({ _id: id, isDeleted: false });
+  if (!doc) throw new ApiError(404, 'Contact group not found');
+  if (!(await canAccessDoc(actor, doc, 'ownerId'))) throw new ApiError(403, 'Access denied');
+  doc.isDeleted = true;
+  doc.deletedAt = new Date();
+  await doc.save();
+  return { deleted: true };
+}
+
 async function resolveAudience(configInput, actor) {
   const cfg = await getDecryptedMarketingConfig();
   const requireConsent = cfg.requireExplicitConsent !== false;
   const rawEntries = [];
 
-  // 1. Selected Contact Lists
-  const listIds = Array.isArray(configInput.listIds) ? configInput.listIds.filter((x) => mongoose.Types.ObjectId.isValid(String(x))) : [];
+  // 1. Selected Contact Lists + Lists expanded from selected Contact Groups
+  const directListIds = Array.isArray(configInput.listIds)
+    ? configInput.listIds.map(String).filter((x) => mongoose.Types.ObjectId.isValid(x))
+    : [];
+  const groupIds = Array.isArray(configInput.groupIds)
+    ? configInput.groupIds.map(String).filter((x) => mongoose.Types.ObjectId.isValid(x))
+    : [];
+
+  const mergedListIdSet = new Set(directListIds);
+  if (groupIds.length) {
+    const groups = await EmailContactGroup.find({ _id: { $in: groupIds }, isDeleted: false }).lean();
+    for (const grp of groups) {
+      if (!(await canAccessDoc(actor, grp, 'ownerId'))) continue;
+      for (const lid of grp.listIds || []) mergedListIdSet.add(String(lid));
+    }
+  }
+
+  const listIds = Array.from(mergedListIdSet);
   if (listIds.length) {
     const allowedLists = await EmailContactList.find({ _id: { $in: listIds }, isDeleted: false }).lean();
     for (const list of allowedLists) {
@@ -903,6 +990,7 @@ async function createCampaign(payload, actor) {
     compiledHtml: compiled.html || payload.compiledHtml || '',
     compiledText: compiled.text || '',
     listIds: payload.listIds || [],
+    groupIds: payload.groupIds || [],
     includeCrmLeads: Boolean(payload.includeCrmLeads),
     includeCrmCustomers: Boolean(payload.includeCrmCustomers),
     audienceFilters: payload.audienceFilters || {},
@@ -925,7 +1013,7 @@ async function updateCampaign(id, payload, actor) {
     throw new ApiError(400, `Cannot edit campaign while status is "${c.status}"`);
   }
 
-  for (const f of ['name', 'description', 'subject', 'previewText', 'senderName', 'senderEmail', 'replyToEmail', 'listIds', 'includeCrmLeads', 'includeCrmCustomers', 'audienceFilters', 'websiteId']) {
+  for (const f of ['name', 'description', 'subject', 'previewText', 'senderName', 'senderEmail', 'replyToEmail', 'listIds', 'groupIds', 'includeCrmLeads', 'includeCrmCustomers', 'audienceFilters', 'websiteId']) {
     if (payload[f] !== undefined) c[f] = payload[f];
   }
   if (payload.templateId !== undefined) {
@@ -1495,6 +1583,10 @@ module.exports = {
   duplicateTemplate,
   deleteTemplate,
   listContactLists,
+  listContactGroups,
+  createContactGroup,
+  updateContactGroup,
+  deleteContactGroup,
   getContactList,
   createContactList,
   deleteContactList,

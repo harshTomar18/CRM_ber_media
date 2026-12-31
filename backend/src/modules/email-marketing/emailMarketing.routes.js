@@ -49,6 +49,12 @@ router.post('/templates/:id/duplicate', requirePermission(PERMISSIONS.EM_MANAGE_
 router.delete('/templates/:id', requirePermission(PERMISSIONS.EM_MANAGE_TEMPLATES), controller.deleteTemplate);
 router.post('/assets', requirePermission(PERMISSIONS.EM_MANAGE_TEMPLATES), imageUpload.single('file'), controller.uploadAsset);
 
+// Contact Groups (bundle multiple lists for 1-click campaign targeting)
+router.get('/groups', requirePermission(PERMISSIONS.EM_VIEW), controller.listContactGroups);
+router.post('/groups', requirePermission(PERMISSIONS.EM_MANAGE_LISTS), controller.createContactGroup);
+router.patch('/groups/:id', requirePermission(PERMISSIONS.EM_MANAGE_LISTS), controller.updateContactGroup);
+router.delete('/groups/:id', requirePermission(PERMISSIONS.EM_MANAGE_LISTS), controller.deleteContactGroup);
+
 // Contact Lists & CSV Import
 router.get('/lists', requirePermission(PERMISSIONS.EM_VIEW), controller.listContactLists);
 router.get('/lists/:id', requirePermission(PERMISSIONS.EM_VIEW), controller.getContactList);

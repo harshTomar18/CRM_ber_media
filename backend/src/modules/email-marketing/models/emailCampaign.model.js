@@ -17,6 +17,7 @@ const emailCampaignSchema = new mongoose.Schema(
 
     // Audience configuration
     listIds: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'EmailContactList' }], default: [] },
+    groupIds: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'EmailContactGroup' }], default: [] },
     includeCrmLeads: { type: Boolean, default: false },
     includeCrmCustomers: { type: Boolean, default: false },
     audienceFilters: {

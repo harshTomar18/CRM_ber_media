@@ -30,6 +30,7 @@ export function CampaignWizardPage({ basePath }) {
   const [campaignId, setCampaignId] = useState(id || null);
   const [templates, setTemplates] = useState([]);
   const [lists, setLists] = useState([]);
+  const [groups, setGroups] = useState([]);
   const [websites, setWebsites] = useState([]);
   const [saving, setSaving] = useState(false);
 
@@ -44,6 +45,7 @@ export function CampaignWizardPage({ basePath }) {
     templateId: '',
     websiteId: '',
     listIds: [],
+    groupIds: [],
     includeCrmLeads: false,
     includeCrmCustomers: false,
     audienceFilters: { websiteId: '', stageSlug: '', company: '' },
@@ -59,13 +61,15 @@ export function CampaignWizardPage({ basePath }) {
 
   const loadMeta = useCallback(async () => {
     try {
-      const [tRes, lRes, wRes] = await Promise.all([
+      const [tRes, lRes, gRes, wRes] = await Promise.all([
         apiClient.get('/v1/email-marketing/templates?limit=100'),
         apiClient.get('/v1/email-marketing/lists?limit=100'),
+        apiClient.get('/v1/email-marketing/groups?limit=100'),
         apiClient.get('/websites/options'),
       ]);
       setTemplates(tRes.data?.data?.items || []);
       setLists(lRes.data?.data?.items || []);
+      setGroups(gRes.data?.data?.items || []);
       setWebsites(wRes.data?.data?.items || []);
       if (isEdit) {
         const cRes = await apiClient.get(`/v1/email-marketing/campaigns/${id}`);
@@ -82,6 +86,7 @@ export function CampaignWizardPage({ basePath }) {
             templateId: c.templateId?._id || c.templateId || '',
             websiteId: c.websiteId?._id || c.websiteId || '',
             listIds: (c.listIds || []).map((x) => x._id || x),
+            groupIds: (c.groupIds || []).map((x) => x._id || x),
             includeCrmLeads: Boolean(c.includeCrmLeads),
             includeCrmCustomers: Boolean(c.includeCrmCustomers),
             audienceFilters: c.audienceFilters || { websiteId: '', stageSlug: '', company: '' },
@@ -127,6 +132,7 @@ export function CampaignWizardPage({ basePath }) {
     try {
       const { data } = await apiClient.post('/v1/email-marketing/audience/preview', {
         listIds: form.listIds,
+        groupIds: form.groupIds,
         includeCrmLeads: form.includeCrmLeads,
         includeCrmCustomers: form.includeCrmCustomers,
         audienceFilters: form.audienceFilters,
@@ -197,6 +203,13 @@ export function CampaignWizardPage({ basePath }) {
     setForm((f) => ({
       ...f,
       listIds: f.listIds.includes(lid) ? f.listIds.filter((x) => x !== lid) : [...f.listIds, lid],
+    }));
+  };
+
+  const toggleGroup = (gid) => {
+    setForm((f) => ({
+      ...f,
+      groupIds: f.groupIds.includes(gid) ? f.groupIds.filter((x) => x !== gid) : [...f.groupIds, gid],
     }));
   };
 
@@ -286,6 +299,24 @@ export function CampaignWizardPage({ basePath }) {
       {step === 2 && (
         <SectionCard title="Step 3: Select Audience" subtitle="Existing CRM contacts are checked for explicit consent and suppression rules automatically.">
           <div className="space-y-5">
+            {groups.length > 0 && (
+              <div>
+                <p className="text-sm font-semibold text-slate-900 mb-2">Contact Groups (1-Click Select)</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {groups.map((g) => (
+                    <label key={g._id} className="flex items-center gap-2.5 rounded-xl border border-indigo-200 bg-indigo-50/30 p-3 cursor-pointer hover:border-indigo-400">
+                      <input type="checkbox" checked={form.groupIds.includes(g._id)} onChange={() => toggleGroup(g._id)} className="rounded border-slate-300 text-indigo-600" />
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: g.color || '#4f46e5' }} />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-slate-900 truncate">{g.name}</p>
+                        <p className="text-xs text-slate-500">{(g.listIds || []).length} lists · {g.subscribedContacts || 0} opted-in</p>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div>
               <p className="text-sm font-semibold text-slate-900 mb-2">Contact Lists</p>
               {lists.length === 0 ? (
