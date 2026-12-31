@@ -61,6 +61,7 @@ router.post('/sender-profiles/:id/test', requirePermission(PERMISSIONS.EM_MANAGE
 
 // Visual Email Templates
 router.get('/templates', requirePermission(PERMISSIONS.EM_VIEW), controller.listTemplates);
+router.post('/templates/load-defaults', requirePermission(PERMISSIONS.EM_MANAGE_TEMPLATES), controller.loadDefaultTemplates);
 router.get('/templates/:id', requirePermission(PERMISSIONS.EM_VIEW), controller.getTemplate);
 router.post('/templates', requirePermission(PERMISSIONS.EM_MANAGE_TEMPLATES), controller.createTemplate);
 router.patch('/templates/:id', requirePermission(PERMISSIONS.EM_MANAGE_TEMPLATES), controller.updateTemplate);

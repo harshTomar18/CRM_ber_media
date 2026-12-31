@@ -36,6 +36,7 @@ const {
   resolveConfigForCampaign,
   recalculateCampaignStats,
 } = require('./marketingQueue.worker');
+const { getDefaultMarketingTemplates } = require('./defaultMarketingTemplates');
 
 const EMAIL_RX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
@@ -481,6 +482,45 @@ async function deleteTemplate(id, actor) {
   tpl.deletedAt = new Date();
   await tpl.save();
   return { deleted: true };
+}
+
+async function loadDefaultMarketingTemplates(actor) {
+  const cfg = await getDecryptedMarketingConfig();
+  const blueprints = getDefaultMarketingTemplates({
+    companyFooterAddress: cfg.companyFooterAddress || '',
+  });
+  let created = 0;
+  let skipped = 0;
+  const createdItems = [];
+
+  for (const bp of blueprints) {
+    const exists = await MarketingEmailTemplate.findOne({
+      name: bp.name,
+      isDeleted: false,
+    }).select('_id').lean();
+    if (exists) {
+      skipped += 1;
+      continue;
+    }
+    const compiled = compileEmailTemplate({
+      blocks: bp.blocks,
+      theme: bp.theme,
+      previewText: bp.previewText,
+      companyFooterAddress: cfg.companyFooterAddress || '',
+    });
+    const doc = await MarketingEmailTemplate.create({
+      ...bp,
+      scope: actor.role === ROLES.ADMIN ? 'global' : 'team',
+      teamManagerId: actor.role === ROLES.SALES_MANAGER ? actor._id : actor.managerId || null,
+      compiledHtml: compiled.html,
+      createdBy: actor._id,
+      updatedBy: actor._id,
+    });
+    created += 1;
+    createdItems.push(doc.toJSON());
+  }
+
+  return { created, skipped, totalBlueprints: blueprints.length, items: createdItems };
 }
 
 /* =========================================================================
@@ -1876,6 +1916,7 @@ module.exports = {
   updateTemplate,
   duplicateTemplate,
   deleteTemplate,
+  loadDefaultMarketingTemplates,
   listContactLists,
   listContactGroups,
   createContactGroup,

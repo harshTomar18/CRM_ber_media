@@ -22,6 +22,8 @@ import {
   FileText,
   UserX,
   Space,
+  Sparkles,
+  Eye,
 } from 'lucide-react';
 import { apiClient } from '../../../services/api/apiClient';
 import { useAuth } from '../../../app/providers/AuthProvider';
@@ -33,6 +35,7 @@ import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Textarea } from '../../../components/ui/Textarea';
 import { StatusBadge } from '../../../components/ui/Badge';
+import { Modal } from '../../../components/modals/Modal';
 import { ConfirmDialog } from '../../../components/modals/ConfirmDialog';
 import { EmptyState } from '../../../components/feedback/EmptyState';
 import { LoadingSkeleton } from '../../../components/feedback/LoadingSkeleton';
@@ -91,6 +94,9 @@ export function MarketingTemplatesPage() {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [uploadingImg, setUploadingImg] = useState(false);
+  const [loadingDefaults, setLoadingDefaults] = useState(false);
+  const [previewTpl, setPreviewTpl] = useState(null);
+  const [previewTplMode, setPreviewTplMode] = useState('desktop');
 
   const [meta, setMeta] = useState({ name: '', category: 'Newsletter', subject: '', previewText: '', scope: 'global' });
   const [theme, setTheme] = useState(DEFAULT_THEME);
@@ -225,6 +231,24 @@ export function MarketingTemplatesPage() {
       load();
     } catch (err) {
       toast.error(extractErrorMessage(err));
+    }
+  };
+
+  const handleLoadDefaults = async () => {
+    setLoadingDefaults(true);
+    try {
+      const { data } = await apiClient.post('/v1/email-marketing/templates/load-defaults');
+      const { created, skipped } = data?.data || {};
+      if (created > 0) {
+        toast.success(`Loaded ${created} starter campaign template${created === 1 ? '' : 's'}${skipped ? ` (${skipped} already existed)` : ''}`);
+      } else {
+        toast.success('All starter campaign templates are already loaded');
+      }
+      await load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setLoadingDefaults(false);
     }
   };
 
@@ -587,7 +611,16 @@ export function MarketingTemplatesPage() {
       <PageHeader
         title="Marketing Email Templates"
         description="Build responsive drag-and-drop email designs with zero HTML/CSS required."
-        actions={canManage ? <Button icon={Plus} onClick={openNew}>Create Template</Button> : null}
+        actions={
+          canManage ? (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" icon={Sparkles} loading={loadingDefaults} onClick={handleLoadDefaults}>
+                Load Starter Templates
+              </Button>
+              <Button icon={Plus} onClick={openNew}>Create Template</Button>
+            </div>
+          ) : null
+        }
       />
 
       {loading ? (
@@ -598,8 +631,17 @@ export function MarketingTemplatesPage() {
         <SectionCard>
           <EmptyState
             title="No marketing email templates yet"
-            description="Create your first drag-and-drop email design with headings, images, buttons, and unsubscribe links."
-            action={canManage ? <Button icon={Plus} onClick={openNew}>Create Template</Button> : null}
+            description="Load 6 ready-to-use campaign templates in 1 click or build a custom drag-and-drop design from scratch."
+            action={
+              canManage ? (
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button variant="secondary" icon={Sparkles} loading={loadingDefaults} onClick={handleLoadDefaults}>
+                    Load Starter Templates
+                  </Button>
+                  <Button icon={Plus} onClick={openNew}>Create Template</Button>
+                </div>
+              ) : null
+            }
           />
         </SectionCard>
       ) : (
@@ -608,25 +650,65 @@ export function MarketingTemplatesPage() {
             <SectionCard key={tpl._id} className="flex flex-col">
               <div className="flex items-start justify-between gap-2 mb-2">
                 <div className="min-w-0">
-                  <h3 className="text-sm font-semibold text-slate-900 truncate">{tpl.name}</h3>
-                  <p className="text-xs text-slate-500 mt-0.5 truncate">{tpl.subject || 'No default subject'}</p>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{tpl.name}</h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">{tpl.subject || 'No default subject'}</p>
                 </div>
                 <StatusBadge tone="indigo">{tpl.category}</StatusBadge>
               </div>
+              {tpl.description && (
+                <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2 mb-2">{tpl.description}</p>
+              )}
               <p className="text-[11px] text-slate-400 mb-4">
                 {(tpl.blocks || []).length} blocks · Used {tpl.usageCount || 0}× · Updated {formatDate(tpl.updatedAt)}
               </p>
-              {canManage && (
-                <div className="flex items-center gap-1.5 pt-3 border-t border-slate-100 mt-auto">
-                  <Button size="sm" variant="secondary" icon={Edit2} onClick={() => openEdit(tpl)}>Edit</Button>
-                  <Button size="sm" variant="ghost" icon={Copy} onClick={() => handleDuplicate(tpl)}>Duplicate</Button>
-                  <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setDeleteTarget(tpl)} />
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-1.5 pt-3 border-t border-slate-100 dark:border-white/10 mt-auto">
+                <Button size="sm" variant="soft" icon={Eye} onClick={() => { setPreviewTplMode('desktop'); setPreviewTpl(tpl); }}>Preview</Button>
+                {canManage && (
+                  <>
+                    <Button size="sm" variant="secondary" icon={Edit2} onClick={() => openEdit(tpl)}>Edit</Button>
+                    <Button size="sm" variant="ghost" icon={Copy} onClick={() => handleDuplicate(tpl)}>Duplicate</Button>
+                    <Button size="sm" variant="ghost" icon={Trash2} onClick={() => setDeleteTarget(tpl)} />
+                  </>
+                )}
+              </div>
             </SectionCard>
           ))}
         </div>
       )}
+
+      <Modal
+        open={Boolean(previewTpl)}
+        onClose={() => setPreviewTpl(null)}
+        title={previewTpl?.name || 'Template Preview'}
+        description={previewTpl?.subject ? `Subject: ${previewTpl.subject}` : 'Preview how your campaign email will look to recipients.'}
+        size="xl"
+        footer={
+          <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Button size="sm" variant={previewTplMode === 'desktop' ? 'soft' : 'ghost'} icon={Monitor} onClick={() => setPreviewTplMode('desktop')}>Desktop</Button>
+              <Button size="sm" variant={previewTplMode === 'mobile' ? 'soft' : 'ghost'} icon={Smartphone} onClick={() => setPreviewTplMode('mobile')}>Mobile</Button>
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" onClick={() => setPreviewTpl(null)}>Close</Button>
+              {canManage && previewTpl && (
+                <Button icon={Edit2} onClick={() => { const t = previewTpl; setPreviewTpl(null); openEdit(t); }}>
+                  Edit Template
+                </Button>
+              )}
+            </div>
+          </div>
+        }
+      >
+        <div className="flex justify-center bg-slate-100/80 dark:bg-slate-900/60 rounded-2xl p-3 sm:p-5 overflow-auto">
+          <iframe
+            title="Campaign template preview"
+            sandbox=""
+            srcDoc={previewTpl?.compiledHtml || ''}
+            style={{ width: previewTplMode === 'mobile' ? '375px' : '100%', maxWidth: '680px', height: '520px' }}
+            className="rounded-xl border border-slate-200 dark:border-white/10 bg-white shadow-sm transition-all duration-200"
+          />
+        </div>
+      </Modal>
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

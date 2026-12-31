@@ -99,6 +99,11 @@ const deleteTemplate = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+const loadDefaultTemplates = asyncHandler(async (req, res) => {
+  const data = await service.loadDefaultMarketingTemplates(req.user);
+  res.status(201).json({ success: true, data });
+});
+
 const uploadAsset = asyncHandler(async (req, res) => {
   const asset = service.saveUploadedMarketingImage(req.file);
   res.status(201).json({ success: true, data: asset });
@@ -285,6 +290,7 @@ module.exports = {
   updateTemplate,
   duplicateTemplate,
   deleteTemplate,
+  loadDefaultTemplates,
   uploadAsset,
   getAsset,
   listContactLists,
