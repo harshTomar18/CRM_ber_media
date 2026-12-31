@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Download, Pause, Play, XCircle, Eye } from 'lucide-react';
+import { ArrowLeft, Download, Pause, Play, XCircle, Eye, RefreshCw, Reply, BadgeCheck, UserPlus } from 'lucide-react';
 import { apiClient } from '../../../services/api/apiClient';
 import { useToast } from '../../../app/providers/ToastProvider';
 import { PageHeader } from '../../../components/ui/PageHeader';
@@ -8,6 +8,7 @@ import { StatCard, SectionCard } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { StatusBadge } from '../../../components/ui/Badge';
 import { SearchBar } from '../../../components/forms/SearchBar';
+import { Input } from '../../../components/ui/Input';
 import { DataTable } from '../../../components/tables/DataTable';
 import { Pagination } from '../../../components/tables/Pagination';
 import { Modal } from '../../../components/modals/Modal';
@@ -16,7 +17,10 @@ import { ErrorBanner } from '../../../components/feedback/ErrorBanner';
 import { formatDateTime, extractErrorMessage } from '../../../utils/format';
 
 const TABS = [
-  { key: 'all', label: 'Overview / All' },
+  { key: 'all', label: 'All' },
+  { key: 'replied', label: 'Replied' },
+  { key: 'no_reply', label: 'No Reply' },
+  { key: 'converted', label: 'Converted' },
   { key: 'delivered', label: 'Delivered' },
   { key: 'opened', label: 'Opens' },
   { key: 'clicked', label: 'Clicks' },
@@ -51,7 +55,10 @@ export function CampaignReportPage({ basePath }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [creatingFollowUp, setCreatingFollowUp] = useState(false);
   const [activityModal, setActivityModal] = useState({ open: false, recipient: null, events: [] });
+  const [convModal, setConvModal] = useState({ open: false, recipient: null, note: '', value: '' });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -106,6 +113,71 @@ export function CampaignReportPage({ basePath }) {
     }
   };
 
+  const handleSyncReplies = async () => {
+    setSyncing(true);
+    try {
+      const res = await apiClient.post('/v1/email-marketing/settings/imap/sync');
+      if (res.data?.data?.ok) toast.success(res.data.data.message);
+      else toast.error(res.data?.data?.message || 'Could not sync replies — configure IMAP in Sending Settings');
+      await load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleToggleReply = async (recipient) => {
+    try {
+      const action = recipient.repliedAt ? 'unmark_replied' : 'mark_replied';
+      await apiClient.post(`/v1/email-marketing/campaigns/${id}/recipients/${recipient._id}/status`, { action });
+      toast.success(recipient.repliedAt ? 'Reply cleared' : 'Marked as replied');
+      load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    }
+  };
+
+  const handleSaveConversion = async () => {
+    if (!convModal.recipient) return;
+    try {
+      await apiClient.post(`/v1/email-marketing/campaigns/${id}/recipients/${convModal.recipient._id}/status`, {
+        action: 'mark_converted',
+        note: convModal.note.trim(),
+        value: Number(convModal.value) || 0,
+      });
+      toast.success('Marked as converted');
+      setConvModal({ open: false, recipient: null, note: '', value: '' });
+      load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    }
+  };
+
+  const handleUnmarkConversion = async (recipient) => {
+    try {
+      await apiClient.post(`/v1/email-marketing/campaigns/${id}/recipients/${recipient._id}/status`, {
+        action: 'unmark_converted',
+      });
+      toast.success('Conversion cleared');
+      load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    }
+  };
+
+  const handleCreateFollowUpList = async () => {
+    setCreatingFollowUp(true);
+    try {
+      const res = await apiClient.post(`/v1/email-marketing/campaigns/${id}/follow-up-list`);
+      toast.success(`Created follow-up list with ${res.data?.data?.count || 0} no-reply contact(s)!`);
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setCreatingFollowUp(false);
+    }
+  };
+
   if (loading && !data) return <PageLoader />;
   if (error) return <ErrorBanner message={error} onRetry={load} />;
   if (!data?.campaign) return null;
@@ -126,6 +198,12 @@ export function CampaignReportPage({ basePath }) {
         description={`Subject: ${c.subject || '—'} · Provider: ${c.provider || '—'}`}
         actions={
           <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="soft" icon={RefreshCw} loading={syncing} onClick={handleSyncReplies}>
+              Sync Replies
+            </Button>
+            <Button size="sm" variant="secondary" icon={UserPlus} loading={creatingFollowUp} onClick={handleCreateFollowUpList}>
+              Follow-Up List (No Reply)
+            </Button>
             {['sending', 'scheduled'].includes(c.status) && (
               <Button size="sm" variant="secondary" icon={Pause} onClick={() => handleControl('pause')}>Pause</Button>
             )}
@@ -140,15 +218,17 @@ export function CampaignReportPage({ basePath }) {
         }
       />
 
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
-        <StatCard label="Recipients" value={s.totalRecipients || 0} tone="slate" />
-        <StatCard label="Queued" value={s.queued || 0} tone="slate" />
-        <StatCard label="Sent" value={s.sent || 0} tone="indigo" />
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-5 gap-3">
+        <StatCard label="Recipients" value={s.totalRecipients || 0} helper={`${s.queued || 0} queued`} tone="slate" />
+        <StatCard label="Sent" value={s.sent || 0} helper={`${s.failed || 0} failed`} tone="indigo" />
         <StatCard label="Delivered" value={s.delivered || 0} helper={`${rates.deliveryRate || 0}%`} tone="emerald" />
         <StatCard label="Opened" value={s.opened || 0} helper={`${rates.openRate || 0}%`} tone="blue" />
         <StatCard label="Clicked" value={s.clicked || 0} helper={`${rates.clickRate || 0}%`} tone="indigo" />
+        <StatCard label="Replied" value={s.replied || 0} helper={`${rates.replyRate || 0}% reply rate`} tone="emerald" />
+        <StatCard label="No Reply" value={Math.max((s.sent || 0) - (s.replied || 0), 0)} helper="Eligible for follow-up" tone="amber" />
+        <StatCard label="Converted" value={s.converted || 0} helper={`${rates.conversionRate || 0}% conv${rates.leadMatches ? ` · ${rates.leadMatches} CRM leads` : ''}`} tone="emerald" />
         <StatCard label="Bounced" value={s.bounced || 0} helper={`${rates.bounceRate || 0}%`} tone="amber" />
-        <StatCard label="Unsub / Fail" value={`${s.unsubscribed || 0} / ${s.failed || 0}`} helper={`${rates.unsubscribeRate || 0}% unsub`} tone="red" />
+        <StatCard label="Unsubscribed" value={s.unsubscribed || 0} helper={`${rates.unsubscribeRate || 0}%`} tone="red" />
       </div>
 
       <div className="flex flex-wrap gap-1.5">
@@ -179,28 +259,108 @@ export function CampaignReportPage({ basePath }) {
             {
               key: 'name',
               label: 'Recipient',
+              className: 'min-w-[200px]',
               render: (r) => (
                 <div>
-                  <p className="font-medium text-slate-900">{r.fullName || '—'}</p>
-                  <p className="text-xs text-slate-500">{r.email}</p>
+                  <p className="font-medium text-slate-900 dark:text-slate-100">{r.fullName || '—'}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{r.email}</p>
                 </div>
               ),
             },
-            { key: 'status', label: 'Status', render: (r) => <StatusBadge tone={REC_TONE[r.status] || 'slate'}>{r.status}</StatusBadge> },
-            { key: 'sentAt', label: 'Sent', render: (r) => <span className="text-xs text-slate-500">{formatDateTime(r.sentAt)}</span> },
-            { key: 'deliveredAt', label: 'Delivered', render: (r) => <span className="text-xs text-slate-500">{formatDateTime(r.deliveredAt)}</span> },
-            { key: 'opens', label: 'Opens', render: (r) => r.openCount || 0 },
-            { key: 'clicks', label: 'Clicks', render: (r) => r.clickCount || 0 },
-            { key: 'reason', label: 'Failure Reason', render: (r) => <span className="text-xs text-red-600 max-w-[180px] truncate block">{r.failureReason || r.skipReason || '—'}</span> },
+            {
+              key: 'status',
+              label: 'Status',
+              align: 'center',
+              render: (r) => <StatusBadge tone={REC_TONE[r.status] || 'slate'}>{r.status}</StatusBadge>,
+            },
+            {
+              key: 'reply',
+              label: 'Reply',
+              align: 'center',
+              cellClassName: 'whitespace-nowrap',
+              render: (r) =>
+                r.repliedAt ? (
+                  <span title={r.replySnippet || r.replySubject || 'Reply received'}>
+                    <StatusBadge tone="green">Replied ({r.replySource || 'manual'})</StatusBadge>
+                  </span>
+                ) : (
+                  <StatusBadge tone="slate">No Reply</StatusBadge>
+                ),
+            },
+            {
+              key: 'conv',
+              label: 'Conversion',
+              align: 'center',
+              cellClassName: 'whitespace-nowrap',
+              render: (r) =>
+                r.convertedAt ? (
+                  <span title={r.conversionNote || ''}>
+                    <StatusBadge tone="indigo">Converted{r.conversionValue ? ` · ${r.conversionValue}` : ''}</StatusBadge>
+                  </span>
+                ) : (
+                  <span className="text-xs text-slate-400">—</span>
+                ),
+            },
+            { key: 'sentAt', label: 'Sent', align: 'center', cellClassName: 'whitespace-nowrap', render: (r) => <span className="text-xs text-slate-500">{formatDateTime(r.sentAt)}</span> },
+            { key: 'opens', label: 'Opens', align: 'center', cellClassName: 'tabular-nums', render: (r) => r.openCount || 0 },
+            { key: 'clicks', label: 'Clicks', align: 'center', cellClassName: 'tabular-nums', render: (r) => r.clickCount || 0 },
+            { key: 'reason', label: 'Failure Reason', render: (r) => <span className="text-xs text-red-600 max-w-[160px] truncate block" title={r.failureReason || r.skipReason || ''}>{r.failureReason || r.skipReason || '—'}</span> },
             {
               key: 'hist',
-              label: 'History',
-              render: (r) => <Button size="sm" variant="ghost" icon={Eye} onClick={() => openActivity(r)}>Events</Button>,
+              label: 'Actions',
+              align: 'right',
+              cellClassName: 'whitespace-nowrap',
+              render: (r) => (
+                <div className="flex items-center justify-end gap-1">
+                  <Button size="sm" variant={r.repliedAt ? 'soft' : 'ghost'} icon={Reply} title={r.repliedAt ? 'Clear reply' : 'Mark replied'} onClick={() => handleToggleReply(r)} />
+                  <Button
+                    size="sm"
+                    variant={r.convertedAt ? 'soft' : 'ghost'}
+                    icon={BadgeCheck}
+                    title={r.convertedAt ? 'Clear conversion' : 'Mark converted'}
+                    onClick={() =>
+                      r.convertedAt
+                        ? handleUnmarkConversion(r)
+                        : setConvModal({ open: true, recipient: r, note: '', value: '' })
+                    }
+                  />
+                  <Button size="sm" variant="ghost" icon={Eye} title="View events" onClick={() => openActivity(r)} />
+                </div>
+              ),
             },
           ]}
         />
         <Pagination pagination={pagination} onPageChange={setPage} />
       </SectionCard>
+
+      <Modal
+        open={convModal.open}
+        onClose={() => setConvModal({ open: false, recipient: null, note: '', value: '' })}
+        title={`Mark Converted: ${convModal.recipient?.email || ''}`}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConvModal({ open: false, recipient: null, note: '', value: '' })}>Cancel</Button>
+            <Button onClick={handleSaveConversion}>Save Conversion</Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <Input
+            label="Deal / Revenue Value (optional)"
+            type="number"
+            placeholder="e.g. 25000"
+            value={convModal.value}
+            onChange={(e) => setConvModal((m) => ({ ...m, value: e.target.value }))}
+          />
+          <Input
+            label="Note (optional)"
+            placeholder="e.g. Booked consultation / Paid invoice"
+            value={convModal.note}
+            onChange={(e) => setConvModal((m) => ({ ...m, note: e.target.value }))}
+          />
+        </div>
+      </Modal>
 
       <Modal
         open={activityModal.open}

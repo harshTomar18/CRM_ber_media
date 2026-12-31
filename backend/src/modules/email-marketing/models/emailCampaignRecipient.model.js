@@ -68,6 +68,16 @@ const emailCampaignRecipientSchema = new mongoose.Schema(
     openCount: { type: Number, default: 0 },
     clickCount: { type: Number, default: 0 },
     failureReason: { type: String, default: '', maxlength: 500 },
+
+    // Reply & Conversion tracking
+    repliedAt: { type: Date, default: null, index: true },
+    replySubject: { type: String, default: '', maxlength: 240 },
+    replySnippet: { type: String, default: '', maxlength: 500 },
+    replyMessageId: { type: String, default: '' },
+    replySource: { type: String, enum: ['', 'imap', 'manual'], default: '' },
+    convertedAt: { type: Date, default: null, index: true },
+    conversionNote: { type: String, default: '', maxlength: 300 },
+    conversionValue: { type: Number, default: 0 },
   },
   { timestamps: true, collection: 'email_campaign_recipients' }
 );

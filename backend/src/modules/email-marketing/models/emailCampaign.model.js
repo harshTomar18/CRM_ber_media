@@ -66,6 +66,9 @@ const emailCampaignSchema = new mongoose.Schema(
       complained: { type: Number, default: 0 },
       failed: { type: Number, default: 0 },
       unsubscribed: { type: Number, default: 0 },
+      replied: { type: Number, default: 0 },
+      converted: { type: Number, default: 0 },
+      conversionRevenue: { type: Number, default: 0 },
     },
 
     // Scope & ownership

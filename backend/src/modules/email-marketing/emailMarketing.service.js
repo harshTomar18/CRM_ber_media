@@ -134,7 +134,17 @@ function toPublicProviderView(doc) {
     baseRetryDelaySeconds: doc.baseRetryDelaySeconds || 60,
     trackOpens: doc.trackOpens !== false,
     trackClicks: doc.trackClicks !== false,
+    autoAppendUtm: doc.autoAppendUtm !== false,
     requireExplicitConsent: doc.requireExplicitConsent !== false,
+    imapEnabled: Boolean(doc.imapEnabled),
+    imapHost: doc.imapHost || '',
+    imapPort: doc.imapPort || 993,
+    imapSecure: doc.imapSecure !== false,
+    imapUser: doc.imapUser || '',
+    hasImapPass: Boolean(doc.imapPassEncrypted),
+    imapLastCheckedAt: doc.imapLastCheckedAt || null,
+    imapLastStatus: doc.imapLastStatus || 'untested',
+    imapLastMessage: doc.imapLastMessage || '',
     hasSendgridApiKey: Boolean(doc.sendgridApiKeyEncrypted),
     hasSendgridWebhookSecret: Boolean(doc.sendgridWebhookSecretEncrypted),
     sendgridWebhookPublicKey: doc.sendgridWebhookPublicKey || '',
@@ -163,12 +173,12 @@ function toPublicProviderView(doc) {
 
 async function getSettings() {
   let doc = await MarketingProviderSetting.findOne({ key: 'global' })
-    .select('+sendgridApiKeyEncrypted +sendgridWebhookSecretEncrypted +sesAccessKeyIdEncrypted +sesSecretAccessKeyEncrypted +sesWebhookSecretEncrypted +smtpPassEncrypted')
+    .select('+sendgridApiKeyEncrypted +sendgridWebhookSecretEncrypted +sesAccessKeyIdEncrypted +sesSecretAccessKeyEncrypted +sesWebhookSecretEncrypted +smtpPassEncrypted +imapPassEncrypted')
     .lean();
   if (!doc) {
     const created = await MarketingProviderSetting.create({ key: 'global' });
     doc = await MarketingProviderSetting.findById(created._id)
-      .select('+sendgridApiKeyEncrypted +sendgridWebhookSecretEncrypted +sesAccessKeyIdEncrypted +sesSecretAccessKeyEncrypted +sesWebhookSecretEncrypted +smtpPassEncrypted')
+      .select('+sendgridApiKeyEncrypted +sendgridWebhookSecretEncrypted +sesAccessKeyIdEncrypted +sesSecretAccessKeyEncrypted +sesWebhookSecretEncrypted +smtpPassEncrypted +imapPassEncrypted')
       .lean();
   }
   return toPublicProviderView(doc);
@@ -184,9 +194,10 @@ async function updateSettings(payload, actor) {
   const direct = [
     'activeProvider', 'senderName', 'senderEmail', 'replyToEmail', 'sendingDomain',
     'publicBaseUrl', 'companyFooterAddress', 'batchSize', 'ratePerMinute', 'dailyQuota',
-    'maxRetries', 'baseRetryDelaySeconds', 'trackOpens', 'trackClicks', 'requireExplicitConsent',
-    'sendgridWebhookPublicKey', 'sesRegion', 'sesConfigurationSet', 'smtpHost', 'smtpPort',
-    'smtpSecure', 'smtpUser',
+    'maxRetries', 'baseRetryDelaySeconds', 'trackOpens', 'trackClicks', 'autoAppendUtm',
+    'requireExplicitConsent', 'sendgridWebhookPublicKey', 'sesRegion', 'sesConfigurationSet',
+    'smtpHost', 'smtpPort', 'smtpSecure', 'smtpUser',
+    'imapEnabled', 'imapHost', 'imapPort', 'imapSecure', 'imapUser',
   ];
   for (const f of direct) {
     if (payload[f] !== undefined) doc[f] = payload[f];
@@ -197,6 +208,7 @@ async function updateSettings(payload, actor) {
   if (payload.sesSecretAccessKey) doc.sesSecretAccessKeyEncrypted = encryptSecret(payload.sesSecretAccessKey);
   if (payload.sesWebhookSecret) doc.sesWebhookSecretEncrypted = encryptSecret(payload.sesWebhookSecret);
   if (payload.smtpPass) doc.smtpPassEncrypted = encryptSecret(payload.smtpPass);
+  if (payload.imapPass) doc.imapPassEncrypted = encryptSecret(payload.imapPass);
   doc.updatedBy = actor._id;
   await doc.save();
 
@@ -1612,6 +1624,11 @@ async function getCampaignReport(id, query, actor) {
   if (tab === 'delivered') rFilter.deliveredAt = { $ne: null };
   else if (tab === 'opened') rFilter.openCount = { $gt: 0 };
   else if (tab === 'clicked') rFilter.clickCount = { $gt: 0 };
+  else if (tab === 'replied') rFilter.repliedAt = { $ne: null };
+  else if (tab === 'no_reply') {
+    rFilter.sentAt = { $ne: null };
+    rFilter.repliedAt = null;
+  } else if (tab === 'converted') rFilter.convertedAt = { $ne: null };
   else if (tab === 'bounced') rFilter.status = 'bounced';
   else if (tab === 'failed') rFilter.status = 'failed';
   else if (tab === 'unsubscribed') rFilter.status = 'unsubscribed';
@@ -1627,6 +1644,28 @@ async function getCampaignReport(id, query, actor) {
     EmailCampaignRecipient.countDocuments(rFilter),
   ]);
 
+  // Real CRM conversion check: leads created after campaign start with matching email or UTM campaign
+  const sentRecipientEmails = await EmailCampaignRecipient.find({
+    campaignId: fresh._id,
+    sentAt: { $ne: null },
+  }).distinct('email');
+  const utmSlug = String(fresh.name || fresh._id)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60);
+  const startWindow = fresh.startedAt || fresh.createdAt;
+  const leadMatches = sentRecipientEmails.length
+    ? await Lead.countDocuments({
+        isDeleted: { $ne: true },
+        createdAt: { $gte: startWindow },
+        $or: [
+          { email: { $in: sentRecipientEmails } },
+          ...(utmSlug ? [{ utmCampaign: utmSlug }] : []),
+        ],
+      })
+    : 0;
+
   const s = fresh.stats || {};
   return {
     campaign: fresh,
@@ -1636,10 +1675,113 @@ async function getCampaignReport(id, query, actor) {
       clickRate: pct(s.clicked, s.delivered || s.sent),
       bounceRate: pct(s.bounced, s.sent),
       unsubscribeRate: pct(s.unsubscribed, s.delivered || s.sent),
+      replyRate: pct(s.replied, s.sent),
+      conversionRate: pct(s.converted || leadMatches, s.sent),
+      leadMatches,
     },
     recipients,
     pagination: buildPaginationMeta(total, page, limit),
   };
+}
+
+async function updateRecipientEngagement(campaignId, recipientId, payload, actor) {
+  await getCampaign(campaignId, actor);
+  const rec = await EmailCampaignRecipient.findOne({ _id: recipientId, campaignId });
+  if (!rec) throw new ApiError(404, 'Campaign recipient not found');
+
+  const action = String(payload.action || '');
+  const now = new Date();
+
+  if (action === 'mark_replied') {
+    rec.repliedAt = now;
+    rec.replySource = 'manual';
+    if (payload.note) rec.replySnippet = String(payload.note).slice(0, 480);
+    rec.lastActivityAt = now;
+    await EmailCampaignEvent.create({
+      eventKey: `manual_reply:${rec._id}:${Date.now()}`,
+      campaignId: rec.campaignId,
+      recipientId: rec._id,
+      email: rec.email,
+      type: 'replied',
+      provider: 'manual',
+      detail: payload.note ? `Marked replied: ${String(payload.note).slice(0, 300)}` : `Marked replied by ${actor.name || 'user'}`,
+    }).catch(() => {});
+  } else if (action === 'unmark_replied') {
+    rec.repliedAt = null;
+    rec.replySource = '';
+    rec.replySnippet = '';
+    rec.replySubject = '';
+    rec.replyMessageId = '';
+  } else if (action === 'mark_converted') {
+    rec.convertedAt = now;
+    rec.conversionNote = String(payload.note || '').slice(0, 290);
+    rec.conversionValue = Math.max(0, Number(payload.value) || 0);
+    rec.lastActivityAt = now;
+    await EmailCampaignEvent.create({
+      eventKey: `manual_conv:${rec._id}:${Date.now()}`,
+      campaignId: rec.campaignId,
+      recipientId: rec._id,
+      email: rec.email,
+      type: 'converted',
+      provider: 'manual',
+      detail: `Marked converted${rec.conversionValue ? ` (${rec.conversionValue})` : ''}${rec.conversionNote ? ` — ${rec.conversionNote}` : ''}`,
+    }).catch(() => {});
+  } else if (action === 'unmark_converted') {
+    rec.convertedAt = null;
+    rec.conversionNote = '';
+    rec.conversionValue = 0;
+  } else {
+    throw new ApiError(400, 'Invalid engagement action');
+  }
+
+  await rec.save();
+  await recalculateCampaignStats(rec.campaignId);
+  return rec.toJSON();
+}
+
+async function createFollowUpListFromNoReply(campaignId, actor) {
+  const campaign = await getCampaign(campaignId, actor);
+  const noReply = await EmailCampaignRecipient.find({
+    campaignId: campaign._id,
+    sentAt: { $ne: null },
+    repliedAt: null,
+    status: { $nin: ['bounced', 'complained', 'unsubscribed', 'failed'] },
+  }).lean();
+
+  if (!noReply.length) {
+    throw new ApiError(400, 'No eligible "No Reply" recipients found for follow-up');
+  }
+
+  const listName = `Follow-Up (No Reply): ${campaign.name}`.slice(0, 155);
+  const list = await EmailContactList.create({
+    name: listName,
+    description: `Auto-created from recipients who did not reply to "${campaign.name}".`,
+    sourceType: 'manual',
+    websiteId: campaign.websiteId?._id || campaign.websiteId || null,
+    ownerId: actor._id,
+    teamManagerId: actor.role === ROLES.SALES_MANAGER ? actor._id : actor.managerId || null,
+  });
+
+  const docs = noReply.map((r) => ({
+    listId: list._id,
+    email: r.email,
+    firstName: r.firstName || '',
+    lastName: r.lastName || '',
+    fullName: r.fullName || '',
+    company: r.company || '',
+    city: r.city || '',
+    source: 'manual',
+    crmLeadId: r.crmLeadId || null,
+    crmClientId: r.crmClientId || null,
+    consentStatus: 'opted_in',
+    consentSource: 'campaign_followup',
+    consentedAt: new Date(),
+    createdBy: actor._id,
+  }));
+
+  await EmailContact.insertMany(docs, { ordered: false }).catch(() => {});
+  await recountList(list._id);
+  return { list: list.toJSON(), count: docs.length };
 }
 
 async function getRecipientActivity(campaignId, recipientId, actor) {
@@ -1652,11 +1794,16 @@ async function exportCampaignCsv(id, actor) {
   const campaign = await getCampaign(id, actor);
   const rows = await EmailCampaignRecipient.find({ campaignId: campaign._id }).sort({ createdAt: 1 }).lean();
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const header = ['Name', 'Email', 'Company', 'City', 'Status', 'Sent At', 'Delivered At', 'Open Count', 'Click Count', 'Failure Reason'];
+  const header = ['Name', 'Email', 'Company', 'City', 'Status', 'Sent At', 'Delivered At', 'Open Count', 'Click Count', 'Replied', 'Replied At', 'Reply Snippet', 'Converted', 'Conversion Value', 'Failure Reason'];
   const lines = [
     header.map(esc).join(','),
     ...rows.map((r) =>
-      [r.fullName, r.email, r.company, r.city, r.status, r.sentAt || '', r.deliveredAt || '', r.openCount || 0, r.clickCount || 0, r.failureReason || ''].map(esc).join(',')
+      [
+        r.fullName, r.email, r.company, r.city, r.status,
+        r.sentAt || '', r.deliveredAt || '', r.openCount || 0, r.clickCount || 0,
+        r.repliedAt ? 'Yes' : 'No', r.repliedAt || '', r.replySnippet || '',
+        r.convertedAt ? 'Yes' : 'No', r.conversionValue || 0, r.failureReason || '',
+      ].map(esc).join(',')
     ),
   ];
   return { filename: `${campaign.name.replace(/[^a-z0-9-_]+/gi, '_')}_report.csv`, csv: lines.join('\n') };
@@ -1945,6 +2092,8 @@ module.exports = {
   controlCampaignStatus,
   getOverviewDashboard,
   getCampaignReport,
+  updateRecipientEngagement,
+  createFollowUpListFromNoReply,
   getRecipientActivity,
   exportCampaignCsv,
   handleUnsubscribe,

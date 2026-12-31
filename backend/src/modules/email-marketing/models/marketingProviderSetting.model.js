@@ -25,7 +25,19 @@ const marketingProviderSettingSchema = new mongoose.Schema(
     // Tracking & compliance
     trackOpens: { type: Boolean, default: true },
     trackClicks: { type: Boolean, default: true },
+    autoAppendUtm: { type: Boolean, default: true },
     requireExplicitConsent: { type: Boolean, default: true },
+
+    // Reply Tracking via IMAP (reads inbox read-only; falls back to SMTP credentials if blank)
+    imapEnabled: { type: Boolean, default: false },
+    imapHost: { type: String, default: '', trim: true, maxlength: 180 },
+    imapPort: { type: Number, default: 993 },
+    imapSecure: { type: Boolean, default: true },
+    imapUser: { type: String, default: '', trim: true, maxlength: 180 },
+    imapPassEncrypted: { type: String, default: '', select: false },
+    imapLastCheckedAt: { type: Date, default: null },
+    imapLastStatus: { type: String, enum: ['untested', 'ok', 'error'], default: 'untested' },
+    imapLastMessage: { type: String, default: '', maxlength: 400 },
 
     // SendGrid credentials (encrypted)
     sendgridApiKeyEncrypted: { type: String, default: '', select: false },

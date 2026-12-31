@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const EmailCampaign = require('./models/emailCampaign.model');
 const EmailCampaignRecipient = require('./models/emailCampaignRecipient.model');
 const EmailCampaignEvent = require('./models/emailCampaignEvent.model');
@@ -98,8 +99,11 @@ async function resolveConfigForCampaign(campaign, baseConfig) {
 }
 
 async function recalculateCampaignStats(campaignId) {
+  const cid = mongoose.Types.ObjectId.isValid(String(campaignId))
+    ? new mongoose.Types.ObjectId(String(campaignId))
+    : campaignId;
   const agg = await EmailCampaignRecipient.aggregate([
-    { $match: { campaignId } },
+    { $match: { campaignId: cid } },
     {
       $group: {
         _id: null,
@@ -126,6 +130,9 @@ async function recalculateCampaignStats(campaignId) {
         complained: { $sum: { $cond: [{ $eq: ['$status', 'complained'] }, 1, 0] } },
         failed: { $sum: { $cond: [{ $eq: ['$status', 'failed'] }, 1, 0] } },
         unsubscribed: { $sum: { $cond: [{ $eq: ['$status', 'unsubscribed'] }, 1, 0] } },
+        replied: { $sum: { $cond: [{ $ne: ['$repliedAt', null] }, 1, 0] } },
+        converted: { $sum: { $cond: [{ $ne: ['$convertedAt', null] }, 1, 0] } },
+        conversionRevenue: { $sum: { $ifNull: ['$conversionValue', 0] } },
       },
     },
   ]);
@@ -142,10 +149,13 @@ async function recalculateCampaignStats(campaignId) {
     complained: 0,
     failed: 0,
     unsubscribed: 0,
+    replied: 0,
+    converted: 0,
+    conversionRevenue: 0,
   };
 
   await EmailCampaign.updateOne(
-    { _id: campaignId },
+    { _id: cid },
     {
       $set: {
         'stats.queued': row.queued,
@@ -158,6 +168,9 @@ async function recalculateCampaignStats(campaignId) {
         'stats.complained': row.complained,
         'stats.failed': row.failed,
         'stats.unsubscribed': row.unsubscribed,
+        'stats.replied': row.replied,
+        'stats.converted': row.converted,
+        'stats.conversionRevenue': row.conversionRevenue,
       },
     }
   );
@@ -307,11 +320,19 @@ async function processMarketingQueueBatch() {
           escapeValues: true,
         });
         html = ensureUnsubscribeLink(html, unsubscribeUrl);
+        const utmCampaign = String(campaign.name || campaign._id)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 60) || String(campaign._id);
         html = injectTracking(html, {
           trackOpens: config.trackOpens !== false,
           trackClicks: config.trackClicks !== false,
           openPixelUrl,
           clickBaseUrl,
+          utmParams: config.autoAppendUtm !== false
+            ? { utm_source: 'email_campaign', utm_medium: 'email', utm_campaign: utmCampaign }
+            : null,
         });
         const text = personalizeContent(campaign.compiledText, recipient, {
           unsubscribeUrl,

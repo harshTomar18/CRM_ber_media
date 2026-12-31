@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Save, Send, Copy, Check, Plus, Trash2, Edit2 } from 'lucide-react';
+import { Save, Send, Copy, Check, Plus, Trash2, Edit2, RefreshCw, Inbox } from 'lucide-react';
 import { apiClient } from '../../../services/api/apiClient';
 import { useToast } from '../../../app/providers/ToastProvider';
 import { PageHeader } from '../../../components/ui/PageHeader';
@@ -33,6 +33,8 @@ export function MarketingSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [testingImap, setTestingImap] = useState(false);
+  const [syncingImap, setSyncingImap] = useState(false);
   const [testTo, setTestTo] = useState('');
   const [copied, setCopied] = useState('');
   const [settings, setSettings] = useState(null);
@@ -49,6 +51,7 @@ export function MarketingSettingsPage() {
     sesSecretAccessKey: '',
     sesWebhookSecret: '',
     smtpPass: '',
+    imapPass: '',
   });
 
   const load = useCallback(async () => {
@@ -161,6 +164,7 @@ export function MarketingSettingsPage() {
         baseRetryDelaySeconds: Number(settings.baseRetryDelaySeconds) || 60,
         trackOpens: Boolean(settings.trackOpens),
         trackClicks: Boolean(settings.trackClicks),
+        autoAppendUtm: Boolean(settings.autoAppendUtm),
         requireExplicitConsent: Boolean(settings.requireExplicitConsent),
         sesRegion: settings.sesRegion,
         sesConfigurationSet: settings.sesConfigurationSet,
@@ -168,16 +172,49 @@ export function MarketingSettingsPage() {
         smtpPort: Number(settings.smtpPort) || 587,
         smtpSecure: Boolean(settings.smtpSecure),
         smtpUser: settings.smtpUser,
+        imapEnabled: Boolean(settings.imapEnabled),
+        imapHost: settings.imapHost || '',
+        imapPort: Number(settings.imapPort) || 993,
+        imapSecure: Boolean(settings.imapSecure),
+        imapUser: settings.imapUser || '',
         ...Object.fromEntries(Object.entries(secrets).filter(([, v]) => v.trim())),
       };
       const { data } = await apiClient.patch('/v1/email-marketing/settings', payload);
       setSettings(data.data.settings);
-      setSecrets({ sendgridApiKey: '', sendgridWebhookSecret: '', sesAccessKeyId: '', sesSecretAccessKey: '', sesWebhookSecret: '', smtpPass: '' });
+      setSecrets({ sendgridApiKey: '', sendgridWebhookSecret: '', sesAccessKeyId: '', sesSecretAccessKey: '', sesWebhookSecret: '', smtpPass: '', imapPass: '' });
       toast.success('Email Marketing settings saved');
     } catch (err) {
       toast.error(extractErrorMessage(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleTestImap = async () => {
+    setTestingImap(true);
+    try {
+      const { data } = await apiClient.post('/v1/email-marketing/settings/imap/test');
+      if (data.data?.ok) toast.success(data.data.message);
+      else toast.error(data.data?.message || 'IMAP test failed');
+      load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setTestingImap(false);
+    }
+  };
+
+  const handleSyncReplies = async () => {
+    setSyncingImap(true);
+    try {
+      const { data } = await apiClient.post('/v1/email-marketing/settings/imap/sync');
+      if (data.data?.ok) toast.success(data.data.message);
+      else toast.error(data.data?.message || 'Reply sync failed');
+      load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setSyncingImap(false);
     }
   };
 
@@ -291,6 +328,7 @@ export function MarketingSettingsPage() {
           <div className="space-y-2 text-sm">
             <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={settings.trackOpens} onChange={(e) => setSettings((s) => ({ ...s, trackOpens: e.target.checked }))} /> Track email opens (1×1 pixel)</label>
             <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={settings.trackClicks} onChange={(e) => setSettings((s) => ({ ...s, trackClicks: e.target.checked }))} /> Track link clicks</label>
+            <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={settings.autoAppendUtm !== false} onChange={(e) => setSettings((s) => ({ ...s, autoAppendUtm: e.target.checked }))} /> Auto-append UTM tags (for Lead conversion tracking)</label>
             <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={settings.requireExplicitConsent} onChange={(e) => setSettings((s) => ({ ...s, requireExplicitConsent: e.target.checked }))} /> Require explicit marketing consent</label>
           </div>
         </SectionCard>
@@ -313,6 +351,80 @@ export function MarketingSettingsPage() {
           </div>
         </SectionCard>
       </div>
+
+      <SectionCard
+        title="Reply Tracking (IMAP Inbox Sync)"
+        subtitle="Automatically detects which campaign recipients replied (read-only — never deletes or marks emails read). Checks inbox every 3 minutes."
+        action={
+          <StatusBadge tone={settings.imapLastStatus === 'ok' ? 'green' : settings.imapLastStatus === 'error' ? 'red' : 'slate'}>
+            {settings.imapLastStatus === 'ok' ? 'Connected' : settings.imapLastStatus === 'error' ? 'Error' : 'Untested'}
+          </StatusBadge>
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-800 dark:text-slate-100 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(settings.imapEnabled)}
+                onChange={(e) => setSettings((s) => ({ ...s, imapEnabled: e.target.checked }))}
+                className="rounded border-slate-300 text-indigo-600"
+              />
+              Enable Automatic Reply Tracking (IMAP)
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" icon={Inbox} loading={testingImap} onClick={handleTestImap}>
+                Test IMAP
+              </Button>
+              <Button size="sm" variant="soft" icon={RefreshCw} loading={syncingImap} onClick={handleSyncReplies}>
+                Sync Replies Now
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <Input
+              label="IMAP Host"
+              value={settings.imapHost}
+              onChange={(e) => setSettings((s) => ({ ...s, imapHost: e.target.value }))}
+              placeholder="imap.gmail.com"
+            />
+            <Input
+              label="IMAP Port"
+              type="number"
+              value={settings.imapPort}
+              onChange={(e) => setSettings((s) => ({ ...s, imapPort: e.target.value, imapSecure: Number(e.target.value) === 993 }))}
+              placeholder="993"
+            />
+            <Input
+              label="IMAP Username (optional)"
+              value={settings.imapUser}
+              onChange={(e) => setSettings((s) => ({ ...s, imapUser: e.target.value }))}
+              placeholder="Reuses SMTP login if blank"
+            />
+            <Input
+              label={`IMAP Password ${settings.hasImapPass ? '(saved)' : '(optional)'}`}
+              type="password"
+              value={secrets.imapPass}
+              onChange={(e) => setSecrets((x) => ({ ...x, imapPass: e.target.value }))}
+              placeholder="Reuses SMTP App Password if blank"
+            />
+          </div>
+
+          <div className="rounded-xl border border-indigo-200/70 bg-indigo-50/60 dark:border-indigo-500/30 dark:bg-indigo-500/10 p-3 text-xs text-slate-700 dark:text-slate-200 space-y-1">
+            <p className="font-semibold text-indigo-800 dark:text-indigo-200">Quick Setup (Gmail / Google Workspace):</p>
+            <p>1. Gmail Settings → <strong>Forwarding and POP/IMAP</strong> → Enable IMAP.</p>
+            <p>2. Use <strong>IMAP Host:</strong> <code>imap.gmail.com</code>, <strong>Port:</strong> <code>993</code> (SSL ON).</p>
+            <p>3. Leave Username/Password blank if using the same SMTP Gmail App Password, then click <strong>Save Settings</strong> → <strong>Test IMAP</strong>.</p>
+          </div>
+
+          {settings.imapLastMessage && (
+            <p className={`text-xs rounded-lg px-3 py-2 border ${settings.imapLastStatus === 'ok' ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:border-emerald-500/30' : 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-300 dark:border-red-500/30'}`}>
+              Last IMAP check: {settings.imapLastMessage}
+            </p>
+          )}
+        </div>
+      </SectionCard>
 
       <SectionCard
         title="Multiple SMTP Sender Accounts"

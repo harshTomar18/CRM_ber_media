@@ -8,7 +8,7 @@ const emailCampaignEventSchema = new mongoose.Schema(
     email: { type: String, default: '', lowercase: true, trim: true },
     type: {
       type: String,
-      enum: ['queued', 'accepted', 'delivered', 'opened', 'clicked', 'bounced', 'complained', 'failed', 'unsubscribed', 'skipped'],
+      enum: ['queued', 'accepted', 'delivered', 'opened', 'clicked', 'bounced', 'complained', 'failed', 'unsubscribed', 'skipped', 'replied', 'converted'],
       required: true,
       index: true,
     },

@@ -1,5 +1,6 @@
 const asyncHandler = require('../../utils/asyncHandler');
 const service = require('./emailMarketing.service');
+const { testImapConnection, syncImapReplies } = require('./marketingImap.worker');
 
 const TRANSPARENT_GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 
@@ -40,6 +41,26 @@ const updateSettings = asyncHandler(async (req, res) => {
 const testSettings = asyncHandler(async (req, res) => {
   const result = await service.testProviderConnection({ testTo: req.body?.testTo || '' });
   res.json({ success: result.ok, data: result });
+});
+
+const testImap = asyncHandler(async (_req, res) => {
+  const result = await testImapConnection();
+  res.json({ success: result.ok, data: result });
+});
+
+const syncReplies = asyncHandler(async (_req, res) => {
+  const result = await syncImapReplies({ force: true });
+  res.json({ success: result.ok !== false, data: result });
+});
+
+const updateRecipientEngagement = asyncHandler(async (req, res) => {
+  const recipient = await service.updateRecipientEngagement(req.params.id, req.params.recipientId, req.body, req.user);
+  res.json({ success: true, data: { recipient } });
+});
+
+const createFollowUpList = asyncHandler(async (req, res) => {
+  const result = await service.createFollowUpListFromNoReply(req.params.id, req.user);
+  res.status(201).json({ success: true, data: result });
 });
 
 // Multiple SMTP Sender Profiles
@@ -279,6 +300,10 @@ module.exports = {
   getSettings,
   updateSettings,
   testSettings,
+  testImap,
+  syncReplies,
+  updateRecipientEngagement,
+  createFollowUpList,
   listSenderProfiles,
   createSenderProfile,
   updateSenderProfile,

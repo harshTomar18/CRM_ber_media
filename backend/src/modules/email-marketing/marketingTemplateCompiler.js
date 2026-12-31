@@ -184,15 +184,33 @@ function personalizeContent(str = '', recipient = {}, { unsubscribeUrl = '', esc
   });
 }
 
-function injectTracking(html = '', { trackOpens = true, trackClicks = true, openPixelUrl = '', clickBaseUrl = '' }) {
+function appendUtmToUrl(url = '', utmParams = null) {
+  if (!utmParams || !utmParams.utm_campaign) return url;
+  if (/email-marketing\/(unsubscribe|track)/i.test(url)) return url;
+  try {
+    const parsed = new URL(url);
+    if (!parsed.searchParams.has('utm_source')) parsed.searchParams.set('utm_source', utmParams.utm_source || 'email_campaign');
+    if (!parsed.searchParams.has('utm_medium')) parsed.searchParams.set('utm_medium', utmParams.utm_medium || 'email');
+    if (!parsed.searchParams.has('utm_campaign')) parsed.searchParams.set('utm_campaign', utmParams.utm_campaign);
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+}
+
+function injectTracking(html = '', { trackOpens = true, trackClicks = true, openPixelUrl = '', clickBaseUrl = '', utmParams = null }) {
   let out = String(html || '');
 
-  if (trackClicks && clickBaseUrl) {
+  if ((trackClicks && clickBaseUrl) || utmParams) {
     out = out.replace(/href="(https?:\/\/[^"]+)"/gi, (full, url) => {
       // Never wrap unsubscribe or tracking links
       if (/email-marketing\/(unsubscribe|track)/i.test(url)) return full;
-      const wrapped = `${clickBaseUrl}?url=${encodeURIComponent(url)}`;
-      return `href="${escapeHtml(wrapped)}"`;
+      const targetUrl = utmParams ? appendUtmToUrl(url, utmParams) : url;
+      if (trackClicks && clickBaseUrl) {
+        const wrapped = `${clickBaseUrl}?url=${encodeURIComponent(targetUrl)}`;
+        return `href="${escapeHtml(wrapped)}"`;
+      }
+      return `href="${escapeHtml(targetUrl)}"`;
     });
   }
 

@@ -45,12 +45,16 @@ router.use(authenticate);
 router.get('/overview', requirePermission(PERMISSIONS.EM_VIEW), controller.overview);
 router.get('/campaigns/:id/report', requirePermission(PERMISSIONS.EM_VIEW_REPORTS), controller.campaignReport);
 router.get('/campaigns/:id/recipients/:recipientId/events', requirePermission(PERMISSIONS.EM_VIEW_REPORTS), controller.recipientActivity);
+router.post('/campaigns/:id/recipients/:recipientId/status', requirePermission(PERMISSIONS.EM_VIEW_REPORTS), controller.updateRecipientEngagement);
+router.post('/campaigns/:id/follow-up-list', requirePermission(PERMISSIONS.EM_MANAGE_LISTS), controller.createFollowUpList);
 router.get('/campaigns/:id/export', requirePermission(PERMISSIONS.EM_VIEW_REPORTS), controller.exportReport);
 
 // Sending Settings (Admin or explicitly granted)
 router.get('/settings', requirePermission(PERMISSIONS.EM_MANAGE_SETTINGS), controller.getSettings);
 router.patch('/settings', requirePermission(PERMISSIONS.EM_MANAGE_SETTINGS), controller.updateSettings);
 router.post('/settings/test', requirePermission(PERMISSIONS.EM_MANAGE_SETTINGS), controller.testSettings);
+router.post('/settings/imap/test', requirePermission(PERMISSIONS.EM_MANAGE_SETTINGS), controller.testImap);
+router.post('/settings/imap/sync', requirePermission(PERMISSIONS.EM_VIEW_REPORTS), controller.syncReplies);
 
 // Multiple SMTP Sender Accounts (choose per campaign)
 router.get('/sender-profiles', requirePermission(PERMISSIONS.EM_VIEW), controller.listSenderProfiles);
