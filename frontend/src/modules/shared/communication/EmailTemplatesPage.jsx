@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Plus, Eye, Mail } from 'lucide-react';
+import { Plus, Eye, Mail, Sparkles } from 'lucide-react';
 import { apiClient } from '../../../services/api/apiClient';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { useToast } from '../../../app/providers/ToastProvider';
@@ -46,6 +46,7 @@ export function EmailTemplatesPage({ title = 'Email Templates', description = 'C
   });
   const [previewData, setPreviewData] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [loadingDefaults, setLoadingDefaults] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [testModal, setTestModal] = useState({ open: false, templateId: '', to: '' });
 
@@ -173,6 +174,24 @@ export function EmailTemplatesPage({ title = 'Email Templates', description = 'C
     }
   };
 
+  const handleLoadDefaults = async () => {
+    setLoadingDefaults(true);
+    try {
+      const { data } = await apiClient.post('/email-templates/load-defaults');
+      const { created = 0, skipped = 0 } = data?.data || {};
+      if (created > 0) {
+        toast.success(`Added ${created} starter templates${skipped ? ` (${skipped} already existed)` : ''}`);
+      } else {
+        toast.info('All starter email templates are already loaded');
+      }
+      load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setLoadingDefaults(false);
+    }
+  };
+
   const handleTestSend = async () => {
     if (!testModal.to.trim()) return;
     setSaving(true);
@@ -199,7 +218,18 @@ export function EmailTemplatesPage({ title = 'Email Templates', description = 'C
       <PageHeader
         title={title}
         description={description}
-        actions={canCreate ? <Button icon={Plus} onClick={openCreate}>New Email Template</Button> : null}
+        actions={
+          canCreate ? (
+            <div className="flex flex-wrap gap-2">
+              {user?.role === 'ADMIN' && (
+                <Button variant="secondary" icon={Sparkles} loading={loadingDefaults} onClick={handleLoadDefaults}>
+                  Load Starter Templates
+                </Button>
+              )}
+              <Button icon={Plus} onClick={openCreate}>New Email Template</Button>
+            </div>
+          ) : null
+        }
       />
 
       <SectionCard className="mb-5">

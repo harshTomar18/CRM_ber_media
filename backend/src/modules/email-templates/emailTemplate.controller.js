@@ -1,5 +1,6 @@
 const asyncHandler = require('../../utils/asyncHandler');
 const service = require('./emailTemplate.service');
+const { loadDefaultTemplates } = require('./defaultEmailTemplates');
 
 const list = asyncHandler(async (req, res) => {
   const data = await service.listTemplates(req.query, req.user);
@@ -41,4 +42,9 @@ const testSend = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
-module.exports = { list, getOne, create, update, duplicate, remove, preview, testSend };
+const loadDefaults = asyncHandler(async (req, res) => {
+  const data = await loadDefaultTemplates(req.user);
+  res.status(201).json({ success: true, data });
+});
+
+module.exports = { list, getOne, create, update, duplicate, remove, preview, testSend, loadDefaults };
