@@ -11,6 +11,7 @@ import { Select } from '../../../components/ui/Select';
 import { Textarea } from '../../../components/ui/Textarea';
 import { Modal } from '../../../components/modals/Modal';
 import { DataTable } from '../../../components/tables/DataTable';
+import { Pagination } from '../../../components/tables/Pagination';
 import { ListingFilterBar, useFilterOptions } from '../../../components/tables/ListingFilterBar';
 import { ErrorBanner } from '../../../components/feedback/ErrorBanner';
 import { ProposalStatusBadge } from '../components/ProposalStatusBadge';
@@ -24,6 +25,8 @@ export function QuotationsPage({ proposalsBasePath }) {
   const navigate = useNavigate();
   const { websites, users, canFilterOwner } = useFilterOptions();
   const [items, setItems] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
   const [leads, setLeads] = useState([]);
   const [catalog, setCatalog] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -41,7 +44,7 @@ export function QuotationsPage({ proposalsBasePath }) {
     setLoading(true);
     setError('');
     try {
-      const p = new URLSearchParams({ limit: '50' });
+      const p = new URLSearchParams({ page: String(page), limit: '20' });
       Object.entries(filters).forEach(([k, v]) => {
         if (v) p.set(k, v);
       });
@@ -53,6 +56,7 @@ export function QuotationsPage({ proposalsBasePath }) {
         apiClient.get('/settings').catch(() => ({ data: { data: { settings: null } } })),
       ]);
       setItems(qRes.data?.data?.items || []);
+      setPagination(qRes.data?.data?.pagination || null);
       setLeads(lRes.data?.data?.items || []);
       setCatalog(cRes.data?.data?.items || []);
       setCompanyInfo(sRes.data?.data?.settings || null);
@@ -68,7 +72,7 @@ export function QuotationsPage({ proposalsBasePath }) {
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, [filters, page]);
 
   useEffect(() => {
     load();
@@ -175,8 +179,8 @@ export function QuotationsPage({ proposalsBasePath }) {
       <ListingFilterBar
         className="mb-4"
         values={filters}
-        onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v }))}
-        onClear={() => setFilters({ search: '', websiteId: '', ownerId: '', status: '', currency: '', dateFrom: '', dateTo: '' })}
+        onChange={(k, v) => { setFilters((f) => ({ ...f, [k]: v })); setPage(1); }}
+        onClear={() => { setFilters({ search: '', websiteId: '', ownerId: '', status: '', currency: '', dateFrom: '', dateTo: '' }); setPage(1); }}
         searchPlaceholder="Search quotation number or title..."
         websites={websites}
         showOwner={canFilterOwner}
@@ -239,6 +243,7 @@ export function QuotationsPage({ proposalsBasePath }) {
             },
           ]}
         />
+        <Pagination pagination={pagination} onPageChange={setPage} />
       </SectionCard>
 
       <Modal

@@ -6,6 +6,7 @@ import { useAuth } from '../../../app/providers/AuthProvider';
 import { useToast } from '../../../app/providers/ToastProvider';
 import { PageHeader } from '../../../components/ui/PageHeader';
 import { ListingFilterBar, useFilterOptions } from '../../../components/tables/ListingFilterBar';
+import { Pagination } from '../../../components/tables/Pagination';
 import { EmptyState } from '../../../components/feedback/EmptyState';
 import { PageLoader } from '../../../components/feedback/LoadingSkeleton';
 import { ErrorBanner } from '../../../components/feedback/ErrorBanner';
@@ -24,6 +25,8 @@ export function InvoicesListPage({ basePath }) {
 
   const { websites, users, canFilterOwner } = useFilterOptions();
   const [items, setItems] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filters, setFilters] = useState({
@@ -43,18 +46,19 @@ export function InvoicesListPage({ basePath }) {
     setLoading(true);
     setError('');
     try {
-      const p = new URLSearchParams({ limit: '50', sort: filters.sort });
+      const p = new URLSearchParams({ page: String(page), limit: '20', sort: filters.sort });
       Object.entries(filters).forEach(([k, v]) => {
         if (k !== 'sort' && v) p.set(k, v);
       });
       const { data } = await apiClient.get(`/invoices?${p.toString()}`);
       setItems(data.data?.items || []);
+      setPagination(data.data?.pagination || null);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, [filters, page]);
 
   useEffect(() => {
     load();
@@ -94,8 +98,8 @@ export function InvoicesListPage({ basePath }) {
 
       <ListingFilterBar
         values={filters}
-        onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v }))}
-        onClear={() => setFilters({ search: '', websiteId: '', ownerId: '', status: '', currency: '', dateFrom: '', dateTo: '', sort: 'newest' })}
+        onChange={(k, v) => { setFilters((f) => ({ ...f, [k]: v })); setPage(1); }}
+        onClear={() => { setFilters({ search: '', websiteId: '', ownerId: '', status: '', currency: '', dateFrom: '', dateTo: '', sort: 'newest' }); setPage(1); }}
         searchPlaceholder="Search invoice number or customer..."
         websites={websites}
         showOwner={canFilterOwner}
@@ -211,6 +215,7 @@ export function InvoicesListPage({ basePath }) {
               })}
             </tbody>
           </table>
+          <Pagination pagination={pagination} onPageChange={setPage} />
         </div>
       )}
 

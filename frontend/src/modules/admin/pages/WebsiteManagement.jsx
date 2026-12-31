@@ -13,6 +13,7 @@ import { StatusBadge } from '../../../components/ui/Badge';
 import { Modal } from '../../../components/modals/Modal';
 import { ConfirmDialog } from '../../../components/modals/ConfirmDialog';
 import { DataTable } from '../../../components/tables/DataTable';
+import { Pagination } from '../../../components/tables/Pagination';
 import { SearchBar } from '../../../components/forms/SearchBar';
 import { ErrorBanner } from '../../../components/feedback/ErrorBanner';
 import { formatCurrency, formatRelative, extractErrorMessage } from '../../../utils/format';
@@ -23,6 +24,8 @@ export function WebsiteManagement() {
   const [searchParams, setSearchParams] = useSearchParams();
   const redirectedRef = useRef(false);
   const [items, setItems] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
   const [assignable, setAssignable] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -40,19 +43,20 @@ export function WebsiteManagement() {
     setLoading(true);
     setError('');
     try {
-      const q = search ? `?search=${encodeURIComponent(search)}&limit=100` : '?limit=100';
+      const q = search ? `?search=${encodeURIComponent(search)}&page=${page}&limit=20` : `?page=${page}&limit=20`;
       const [wRes, uRes] = await Promise.all([
         apiClient.get(`/websites${q}`),
         apiClient.get('/users/assignable'),
       ]);
       setItems(wRes.data?.data?.items || []);
+      setPagination(wRes.data?.data?.pagination || null);
       setAssignable(uRes.data?.data?.items || []);
     } catch (err) {
       setError(extractErrorMessage(err, 'Failed to load websites'));
     } finally {
       setLoading(false);
     }
-  }, [search]);
+  }, [search, page]);
 
   useEffect(() => {
     const t = setTimeout(load, 200);
@@ -324,7 +328,7 @@ export function WebsiteManagement() {
         <div className="p-4 border-b border-slate-100">
           <SearchBar
             value={search}
-            onChange={setSearch}
+            onChange={(v) => { setSearch(v); setPage(1); }}
             placeholder="Search by website name or domain..."
             className="sm:max-w-sm"
           />
@@ -337,6 +341,7 @@ export function WebsiteManagement() {
           emptyDescription="Register your first website to receive its unique API credential and start capturing leads."
           emptyAction={<Button size="sm" icon={Globe} onClick={openCreate}>Register Website</Button>}
         />
+        <Pagination pagination={pagination} onPageChange={setPage} />
       </SectionCard>
 
       {/* Create / Edit Modal */}

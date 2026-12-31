@@ -284,7 +284,7 @@ export function AppShell({ navItems, roleLabel, notificationsPath, children }) {
                       }}
                       className="w-full py-2.5 text-center text-xs font-semibold text-indigo-600 dark:text-indigo-300 border-t border-slate-200/60 dark:border-white/10 hover:bg-white/50 dark:hover:bg-white/10 cursor-pointer"
                     >
-                      View all notifications
+                      See more notifications
                     </button>
                   </div>
                 )}

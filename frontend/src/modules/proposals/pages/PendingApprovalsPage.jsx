@@ -9,6 +9,7 @@ import { SectionCard } from '../../../components/ui/Card';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { DataTable } from '../../../components/tables/DataTable';
+import { Pagination } from '../../../components/tables/Pagination';
 import { formatCurrency, formatDate, extractErrorMessage } from '../../../utils/format';
 
 export function PendingApprovalsPage({ proposalsBasePath }) {
@@ -16,6 +17,8 @@ export function PendingApprovalsPage({ proposalsBasePath }) {
   const toast = useToast();
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
   const [policy, setPolicy] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -23,17 +26,18 @@ export function PendingApprovalsPage({ proposalsBasePath }) {
     setLoading(true);
     try {
       const [pRes, polRes] = await Promise.all([
-        apiClient.get('/proposals?status=pending_approval&limit=50'),
+        apiClient.get(`/proposals?status=pending_approval&page=${page}&limit=20`),
         apiClient.get('/proposals/approval-policy'),
       ]);
       setItems(pRes.data?.data?.items || []);
+      setPagination(pRes.data?.data?.pagination || null);
       setPolicy(polRes.data?.data?.policy || null);
     } catch (err) {
       toast.error(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [page, toast]);
 
   useEffect(() => {
     load();
@@ -95,6 +99,7 @@ export function PendingApprovalsPage({ proposalsBasePath }) {
             },
           ]}
         />
+        <Pagination pagination={pagination} onPageChange={setPage} />
       </SectionCard>
 
       {user?.role === 'ADMIN' && policy && (

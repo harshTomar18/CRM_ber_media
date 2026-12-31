@@ -10,6 +10,7 @@ import { Input } from '../../../components/ui/Input';
 import { Select } from '../../../components/ui/Select';
 import { Modal } from '../../../components/modals/Modal';
 import { ListingFilterBar, useFilterOptions } from '../../../components/tables/ListingFilterBar';
+import { Pagination } from '../../../components/tables/Pagination';
 import { EmptyState } from '../../../components/feedback/EmptyState';
 import { PageLoader } from '../../../components/feedback/LoadingSkeleton';
 import { ErrorBanner } from '../../../components/feedback/ErrorBanner';
@@ -38,6 +39,8 @@ export function CustomersListPage({
   const { websites, users, canFilterOwner } = useFilterOptions();
 
   const [items, setItems] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
   const [leads, setLeads] = useState([]);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [loading, setLoading] = useState(true);
@@ -51,18 +54,19 @@ export function CustomersListPage({
     setLoading(true);
     setError('');
     try {
-      const p = new URLSearchParams({ limit: '50' });
+      const p = new URLSearchParams({ page: String(page), limit: '20' });
       Object.entries(filters).forEach(([k, v]) => {
         if (v) p.set(k, v);
       });
       const { data } = await apiClient.get(`/clients?${p.toString()}`);
       setItems(data.data?.items || []);
+      setPagination(data.data?.pagination || null);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, [filters, page]);
 
   useEffect(() => {
     const t = setTimeout(load, 180);
@@ -146,8 +150,8 @@ export function CustomersListPage({
 
       <ListingFilterBar
         values={filters}
-        onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v }))}
-        onClear={() => setFilters(EMPTY_FILTERS)}
+        onChange={(k, v) => { setFilters((f) => ({ ...f, [k]: v })); setPage(1); }}
+        onClear={() => { setFilters(EMPTY_FILTERS); setPage(1); }}
         searchPlaceholder="Search customer name, company, email, or phone..."
         websites={websites}
         showOwner={canFilterOwner}
@@ -206,6 +210,7 @@ export function CustomersListPage({
               ))}
             </tbody>
           </table>
+          <Pagination pagination={pagination} onPageChange={setPage} />
         </div>
       )}
 

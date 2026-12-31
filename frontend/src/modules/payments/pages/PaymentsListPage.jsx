@@ -5,6 +5,7 @@ import { apiClient } from '../../../services/api/apiClient';
 import { useAuth } from '../../../app/providers/AuthProvider';
 import { PageHeader } from '../../../components/ui/PageHeader';
 import { ListingFilterBar, useFilterOptions } from '../../../components/tables/ListingFilterBar';
+import { Pagination } from '../../../components/tables/Pagination';
 import { EmptyState } from '../../../components/feedback/EmptyState';
 import { PageLoader } from '../../../components/feedback/LoadingSkeleton';
 import { ErrorBanner } from '../../../components/feedback/ErrorBanner';
@@ -26,6 +27,8 @@ export function PaymentsListPage({ basePath }) {
 
   const { websites, users, canFilterOwner } = useFilterOptions();
   const [items, setItems] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filters, setFilters] = useState({ search: '', websiteId: '', ownerId: '', status: '', method: '', currency: '', dateFrom: '', dateTo: '' });
@@ -34,18 +37,19 @@ export function PaymentsListPage({ basePath }) {
     setLoading(true);
     setError('');
     try {
-      const p = new URLSearchParams({ limit: '50' });
+      const p = new URLSearchParams({ page: String(page), limit: '20' });
       Object.entries(filters).forEach(([k, v]) => {
         if (v) p.set(k, v);
       });
       const { data } = await apiClient.get(`/payments?${p.toString()}`);
       setItems(data.data?.items || []);
+      setPagination(data.data?.pagination || null);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, [filters, page]);
 
   useEffect(() => {
     load();
@@ -70,8 +74,8 @@ export function PaymentsListPage({ basePath }) {
 
       <ListingFilterBar
         values={filters}
-        onChange={(k, v) => setFilters((f) => ({ ...f, [k]: v }))}
-        onClear={() => setFilters({ search: '', websiteId: '', ownerId: '', status: '', method: '', currency: '', dateFrom: '', dateTo: '' })}
+        onChange={(k, v) => { setFilters((f) => ({ ...f, [k]: v })); setPage(1); }}
+        onClear={() => { setFilters({ search: '', websiteId: '', ownerId: '', status: '', method: '', currency: '', dateFrom: '', dateTo: '' }); setPage(1); }}
         searchPlaceholder="Search payment # or reference #..."
         websites={websites}
         showOwner={canFilterOwner}
@@ -152,6 +156,7 @@ export function PaymentsListPage({ basePath }) {
               ))}
             </tbody>
           </table>
+          <Pagination pagination={pagination} onPageChange={setPage} />
         </div>
       )}
     </div>
