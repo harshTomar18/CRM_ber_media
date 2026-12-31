@@ -39,6 +39,12 @@ function normalizeMsgId(id = '') {
   return String(id || '').trim().replace(/^<|>$/g, '').toLowerCase();
 }
 
+function isAutomatedBounceOrSystem(fromEmail = '', subject = '') {
+  if (/^(mailer-daemon|postmaster|no-?reply)@/i.test(fromEmail)) return true;
+  if (/delivery status notification|undelivered mail returned/i.test(subject)) return true;
+  return false;
+}
+
 async function getDecryptedImapConfig() {
   const doc = await MarketingProviderSetting.findOne({ key: 'global' })
     .select('+imapPassEncrypted +smtpPassEncrypted')
@@ -112,7 +118,7 @@ async function testImapConnection() {
   }
 }
 
-async function syncImapReplies({ force = false, lookbackDays = 14 } = {}) {
+async function syncImapReplies({ force = false, maxMessages = 150 } = {}) {
   if (imapBusy) return { skipped: true, reason: 'sync_in_progress' };
   const cfg = await getDecryptedImapConfig();
   if (!cfg) return { skipped: true, reason: 'no_settings' };
@@ -138,11 +144,8 @@ async function syncImapReplies({ force = false, lookbackDays = 14 } = {}) {
     await client.connect();
     const lock = await client.getMailboxLock('INBOX', { readOnly: true });
     try {
-      const sinceDate = new Date(Date.now() - lookbackDays * 24 * 60 * 60 * 1000);
-      const uids = await client.search({ since: sinceDate }, { uid: true });
-      const recentUids = Array.isArray(uids) ? uids.slice(-150) : [];
-
-      if (recentUids.length > 0) {
+      const total = client.mailbox?.exists || 0;
+      if (total > 0) {
         const selfEmail = String(cfg.user || '').toLowerCase();
 
         // Pre-fetch candidate recipients sent in last 30 days for fast matching
@@ -164,10 +167,23 @@ async function syncImapReplies({ force = false, lookbackDays = 14 } = {}) {
         }
 
         if (byMsgId.size > 0 || byEmail.size > 0) {
-          for await (const msg of client.fetch(recentUids, { uid: true, envelope: true, headers: ['in-reply-to', 'references', 'message-id'] })) {
+          // Use sequence range for the newest N messages (avoids IMAP SINCE timezone gaps & UID/seq confusion!)
+          const startSeq = Math.max(1, total - (maxMessages - 1));
+          const range = `${startSeq}:${total}`;
+          const headersList = await client.fetchAll(range, {
+            uid: true,
+            envelope: true,
+            headers: ['in-reply-to', 'references', 'message-id'],
+          });
+
+          // Phase 1: Match headers in memory (never download while fetch stream is open)
+          const pendingMatches = [];
+          for (const msg of headersList) {
             scanned += 1;
             const fromEmail = String(msg.envelope?.from?.[0]?.address || '').trim().toLowerCase();
+            const replySubject = String(msg.envelope?.subject || '').slice(0, 230);
             if (!fromEmail || fromEmail === selfEmail) continue;
+            if (isAutomatedBounceOrSystem(fromEmail, replySubject)) continue;
 
             const rawHeaderStr = msg.headers ? msg.headers.toString('utf8') : '';
             const msgId = normalizeMsgId(msg.envelope?.messageId || '');
@@ -180,7 +196,7 @@ async function syncImapReplies({ force = false, lookbackDays = 14 } = {}) {
               if (nm && nm !== msgId) refIds.push(nm);
             }
 
-            // 1. Exact Message-ID / thread match (highest accuracy)
+            // 1. Exact Message-ID / thread match (catches replies even from an alias / different Gmail!)
             let rec = null;
             for (const rid of refIds) {
               if (byMsgId.has(rid)) {
@@ -200,10 +216,23 @@ async function syncImapReplies({ force = false, lookbackDays = 14 } = {}) {
             if (!rec) continue;
             if (rec.repliedAt && rec.replyMessageId && msgId && rec.replyMessageId === msgId) continue;
 
-            // Fetch full body ONLY for matched replies to keep sync fast
+            pendingMatches.push({
+              uid: msg.uid,
+              msgId: msgId || `uid:${msg.uid}`,
+              replyDate: msg.envelope?.date ? new Date(msg.envelope.date) : new Date(),
+              replySubject,
+              rec,
+            });
+          }
+
+          // Phase 2: Download full body ONLY for matched replies (clean, no fetch deadlock)
+          for (const item of pendingMatches) {
+            const { uid, msgId, replyDate, replySubject, rec } = item;
+            if (rec.repliedAt && (!msgId || rec.replyMessageId === msgId)) continue;
+
             let snippet = '';
             try {
-              const dl = await client.download(msg.uid, undefined, { uid: true });
+              const dl = await client.download(uid, undefined, { uid: true });
               if (dl?.content) {
                 const parsed = await simpleParser(dl.content);
                 snippet = cleanReplySnippet(parsed.text || '');
@@ -211,12 +240,6 @@ async function syncImapReplies({ force = false, lookbackDays = 14 } = {}) {
             } catch {
               snippet = '';
             }
-
-            const replyDate = msg.envelope?.date ? new Date(msg.envelope.date) : new Date();
-            const replySubject = String(msg.envelope?.subject || '').slice(0, 230);
-
-            const alreadyRepliedSame = Boolean(rec.repliedAt && (!msgId || rec.replyMessageId === msgId));
-            if (alreadyRepliedSame) continue;
 
             // Auto-link & log reply on existing CRM Lead timeline (if found)
             const matchedLead = await Lead.findOne({ email: rec.email })
@@ -231,7 +254,7 @@ async function syncImapReplies({ force = false, lookbackDays = 14 } = {}) {
                   repliedAt: rec.repliedAt || replyDate,
                   replySubject,
                   replySnippet: snippet,
-                  replyMessageId: msgId || `uid:${msg.uid}`,
+                  replyMessageId: msgId,
                   replySource: 'imap',
                   lastActivityAt: replyDate,
                   ...(matchedLead ? { crmLeadId: matchedLead._id } : {}),
@@ -252,7 +275,7 @@ async function syncImapReplies({ force = false, lookbackDays = 14 } = {}) {
             }
 
             await EmailCampaignEvent.create({
-              eventKey: `imap_reply:${rec._id}:${msgId || msg.uid}`,
+              eventKey: `imap_reply:${rec._id}:${msgId}`,
               campaignId: rec.campaignId,
               recipientId: rec._id,
               email: rec.email,
@@ -264,7 +287,7 @@ async function syncImapReplies({ force = false, lookbackDays = 14 } = {}) {
 
             affectedCampaignIds.add(String(rec.campaignId));
             rec.repliedAt = replyDate;
-            rec.replyMessageId = msgId || `uid:${msg.uid}`;
+            rec.replyMessageId = msgId;
             matched += 1;
           }
         }
