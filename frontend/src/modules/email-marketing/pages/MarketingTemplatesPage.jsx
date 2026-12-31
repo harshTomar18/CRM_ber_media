@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   Plus,
   Copy,
@@ -80,6 +80,39 @@ function makeBlock(type) {
     type: def.type,
     ...JSON.parse(JSON.stringify(def.defaults)),
   };
+}
+
+function InlineEditable({ value, onChange, onFocus, singleLine = false, placeholder = 'Click to edit...', style = {}, className = '' }) {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [value, style.fontSize, style.textAlign]);
+
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={value || ''}
+      placeholder={placeholder}
+      draggable={false}
+      onFocus={onFocus}
+      onMouseDown={(e) => e.stopPropagation()}
+      onDragStart={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (singleLine && e.key === 'Enter') {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      onChange={(e) => onChange(singleLine ? e.target.value.replace(/\r?\n/g, ' ') : e.target.value)}
+      className={`w-full bg-transparent border border-transparent hover:border-indigo-300/60 focus:border-indigo-400 focus:bg-white/20 rounded-md outline-none resize-none overflow-hidden transition-colors cursor-text ${className}`}
+      style={style}
+    />
+  );
 }
 
 export function MarketingTemplatesPage() {
@@ -171,6 +204,10 @@ export function MarketingTemplatesPage() {
     copy.splice(targetIdx, 0, moved);
     setBlocks(copy);
     setDragIdx(null);
+  };
+
+  const updateBlockById = (id, patch) => {
+    setBlocks((prev) => prev.map((b) => (b.id === id ? { ...b, ...patch } : b)));
   };
 
   const updateSelected = (patch) => {
@@ -360,7 +397,10 @@ export function MarketingTemplatesPage() {
           </div>
 
           {/* Center: Live Email Canvas */}
-          <div className="xl:col-span-6">
+          <div className="xl:col-span-6 space-y-2">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center">
+              Click any text directly on the email to edit • Use the right panel for colors, images, links &amp; spacing
+            </p>
             <div
               className="rounded-2xl p-4 sm:p-6 border border-slate-200/80 min-h-[520px] flex justify-center overflow-x-auto keep-paper"
               style={{ backgroundColor: theme.backgroundColor }}
@@ -383,13 +423,13 @@ export function MarketingTemplatesPage() {
                     return (
                       <div
                         key={block.id}
-                        draggable
+                        draggable={!isSel}
                         onDragStart={() => setDragIdx(idx)}
                         onDragOver={(e) => e.preventDefault()}
                         onDrop={() => handleDropReorder(idx)}
                         onClick={() => setSelectedId(block.id)}
-                        className={`relative group cursor-pointer transition-all ${
-                          isSel ? 'ring-2 ring-indigo-500 ring-inset z-10' : 'hover:ring-1 hover:ring-indigo-300 hover:ring-inset'
+                        className={`relative group transition-all ${
+                          isSel ? 'ring-2 ring-indigo-500 ring-inset z-10' : 'hover:ring-1 hover:ring-indigo-300 hover:ring-inset cursor-pointer'
                         }`}
                         style={{
                           padding: `${block.paddingTop ?? 12}px ${block.paddingX ?? 24}px ${block.paddingBottom ?? 12}px`,
@@ -397,22 +437,53 @@ export function MarketingTemplatesPage() {
                           textAlign: block.align || 'left',
                         }}
                       >
-                        <div className="hidden group-hover:flex items-center gap-0.5 absolute top-1 right-1 bg-slate-900/80 text-white rounded-lg p-0.5 z-20">
-                          <span className="p-1 cursor-grab" title="Drag to reorder"><GripVertical className="w-3 h-3" /></span>
-                          <button type="button" className="p-1 hover:text-indigo-300" onClick={(e) => { e.stopPropagation(); moveBlock(idx, -1); }}><ArrowUp className="w-3 h-3" /></button>
-                          <button type="button" className="p-1 hover:text-indigo-300" onClick={(e) => { e.stopPropagation(); moveBlock(idx, 1); }}><ArrowDown className="w-3 h-3" /></button>
-                          <button type="button" className="p-1 hover:text-rose-300" onClick={(e) => { e.stopPropagation(); removeBlock(block.id); }}><Trash2 className="w-3 h-3" /></button>
+                        <div className={`${isSel ? 'flex' : 'hidden group-hover:flex'} items-center gap-0.5 absolute top-1 right-1 bg-slate-900/85 text-white rounded-lg p-0.5 z-20`}>
+                          <span
+                            draggable
+                            onDragStart={(e) => {
+                              e.stopPropagation();
+                              setDragIdx(idx);
+                            }}
+                            className="p-1 cursor-grab"
+                            title="Drag to reorder"
+                          >
+                            <GripVertical className="w-3 h-3" />
+                          </span>
+                          <button type="button" className="p-1 hover:text-indigo-300 cursor-pointer" title="Move up" onClick={(e) => { e.stopPropagation(); moveBlock(idx, -1); }}><ArrowUp className="w-3 h-3" /></button>
+                          <button type="button" className="p-1 hover:text-indigo-300 cursor-pointer" title="Move down" onClick={(e) => { e.stopPropagation(); moveBlock(idx, 1); }}><ArrowDown className="w-3 h-3" /></button>
+                          <button type="button" className="p-1 hover:text-rose-300 cursor-pointer" title="Delete block" onClick={(e) => { e.stopPropagation(); removeBlock(block.id); }}><Trash2 className="w-3 h-3" /></button>
                         </div>
 
                         {block.type === 'heading' && (
-                          <h2 style={{ fontSize: block.fontSize || 26, color: block.color || '#0f172a', fontWeight: 700, lineHeight: 1.25 }}>
-                            {block.content}
-                          </h2>
+                          <InlineEditable
+                            value={block.content}
+                            onFocus={() => setSelectedId(block.id)}
+                            onChange={(val) => updateBlockById(block.id, { content: val })}
+                            placeholder="Write headline..."
+                            style={{
+                              fontSize: block.fontSize || 26,
+                              color: block.color || '#0f172a',
+                              fontWeight: 700,
+                              lineHeight: 1.25,
+                              textAlign: block.align || 'left',
+                              fontFamily: theme.fontFamily,
+                            }}
+                          />
                         )}
                         {block.type === 'text' && (
-                          <p style={{ fontSize: block.fontSize || 15, color: block.color || '#334155', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
-                            {block.content}
-                          </p>
+                          <InlineEditable
+                            value={block.content}
+                            onFocus={() => setSelectedId(block.id)}
+                            onChange={(val) => updateBlockById(block.id, { content: val })}
+                            placeholder="Write your message..."
+                            style={{
+                              fontSize: block.fontSize || 15,
+                              color: block.color || '#334155',
+                              lineHeight: 1.6,
+                              textAlign: block.align || 'left',
+                              fontFamily: theme.fontFamily,
+                            }}
+                          />
                         )}
                         {(block.type === 'image' || block.type === 'logo') && (
                           block.src ? (
@@ -431,10 +502,20 @@ export function MarketingTemplatesPage() {
                               color: block.textColor || '#ffffff',
                               borderRadius: block.borderRadius ?? 8,
                               fontSize: block.fontSize || 15,
-                              padding: '11px 26px',
+                              padding: '10px 24px',
                             }}
                           >
-                            {block.label || 'Learn More'}
+                            <input
+                              type="text"
+                              value={block.label || ''}
+                              onFocus={() => setSelectedId(block.id)}
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onChange={(e) => updateBlockById(block.id, { label: e.target.value })}
+                              placeholder="Button Text"
+                              size={Math.max((block.label || 'Button Text').length, 6)}
+                              className="bg-transparent border-0 outline-none text-center font-semibold cursor-text"
+                              style={{ color: block.textColor || '#ffffff', fontSize: block.fontSize || 15 }}
+                            />
                           </span>
                         )}
                         {block.type === 'divider' && (
@@ -445,13 +526,39 @@ export function MarketingTemplatesPage() {
                         )}
                         {block.type === 'two_column' && (
                           <div className="grid grid-cols-2 gap-3 text-left text-xs text-slate-700">
-                            <div className="bg-slate-50 rounded-lg p-3">
-                              <p className="font-bold text-slate-900 mb-1">{block.left?.heading}</p>
-                              <p>{block.left?.text}</p>
+                            <div className="bg-slate-50 rounded-lg p-3 space-y-1">
+                              <InlineEditable
+                                singleLine
+                                value={block.left?.heading}
+                                onFocus={() => setSelectedId(block.id)}
+                                onChange={(val) => updateBlockById(block.id, { left: { ...(block.left || {}), heading: val } })}
+                                placeholder="Left heading"
+                                style={{ fontWeight: 700, fontSize: 13, color: '#0f172a', lineHeight: 1.3 }}
+                              />
+                              <InlineEditable
+                                value={block.left?.text}
+                                onFocus={() => setSelectedId(block.id)}
+                                onChange={(val) => updateBlockById(block.id, { left: { ...(block.left || {}), text: val } })}
+                                placeholder="Left text..."
+                                style={{ fontSize: 12, color: '#334155', lineHeight: 1.5 }}
+                              />
                             </div>
-                            <div className="bg-slate-50 rounded-lg p-3">
-                              <p className="font-bold text-slate-900 mb-1">{block.right?.heading}</p>
-                              <p>{block.right?.text}</p>
+                            <div className="bg-slate-50 rounded-lg p-3 space-y-1">
+                              <InlineEditable
+                                singleLine
+                                value={block.right?.heading}
+                                onFocus={() => setSelectedId(block.id)}
+                                onChange={(val) => updateBlockById(block.id, { right: { ...(block.right || {}), heading: val } })}
+                                placeholder="Right heading"
+                                style={{ fontWeight: 700, fontSize: 13, color: '#0f172a', lineHeight: 1.3 }}
+                              />
+                              <InlineEditable
+                                value={block.right?.text}
+                                onFocus={() => setSelectedId(block.id)}
+                                onChange={(val) => updateBlockById(block.id, { right: { ...(block.right || {}), text: val } })}
+                                placeholder="Right text..."
+                                style={{ fontSize: 12, color: '#334155', lineHeight: 1.5 }}
+                              />
                             </div>
                           </div>
                         )}
@@ -465,13 +572,37 @@ export function MarketingTemplatesPage() {
                           </div>
                         )}
                         {block.type === 'footer' && (
-                          <p style={{ fontSize: 12, color: block.color || '#64748b' }}>{block.content}</p>
+                          <InlineEditable
+                            value={block.content}
+                            onFocus={() => setSelectedId(block.id)}
+                            onChange={(val) => updateBlockById(block.id, { content: val })}
+                            placeholder="Footer text..."
+                            style={{ fontSize: 12, color: block.color || '#64748b', lineHeight: 1.5, textAlign: block.align || 'center' }}
+                          />
                         )}
                         {block.type === 'unsubscribe' && (
-                          <p style={{ fontSize: 12, color: block.color || '#64748b' }}>
-                            {block.content}{' '}
-                            <span style={{ color: theme.accentColor, textDecoration: 'underline' }}>{block.label || 'Unsubscribe'}</span>
-                          </p>
+                          <div className="flex flex-wrap items-center justify-center gap-1" style={{ fontSize: 12, color: block.color || '#64748b' }}>
+                            <input
+                              type="text"
+                              value={block.content || ''}
+                              onFocus={() => setSelectedId(block.id)}
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onChange={(e) => updateBlockById(block.id, { content: e.target.value })}
+                              size={Math.max((block.content || '').length, 20)}
+                              className="bg-transparent border border-transparent hover:border-indigo-300/60 focus:border-indigo-400 rounded px-1 outline-none text-center max-w-full cursor-text"
+                              style={{ fontSize: 12, color: block.color || '#64748b' }}
+                            />
+                            <input
+                              type="text"
+                              value={block.label || ''}
+                              onFocus={() => setSelectedId(block.id)}
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onChange={(e) => updateBlockById(block.id, { label: e.target.value })}
+                              size={Math.max((block.label || 'Unsubscribe').length, 8)}
+                              className="bg-transparent border border-transparent hover:border-indigo-300/60 focus:border-indigo-400 rounded px-0.5 outline-none text-center underline cursor-text"
+                              style={{ fontSize: 12, color: theme.accentColor }}
+                            />
+                          </div>
                         )}
                       </div>
                     );
