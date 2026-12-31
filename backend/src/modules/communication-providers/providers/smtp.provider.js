@@ -1,10 +1,13 @@
 const nodemailer = require('nodemailer');
 
 function createSmtpTransporter(config) {
+  const port = Number(config.smtpPort) || 587;
+  // Port 465 always requires implicit SSL/TLS; port 587 uses STARTTLS (secure: false).
+  const secure = port === 465 ? true : port === 587 ? false : Boolean(config.smtpSecure);
   return nodemailer.createTransport({
     host: config.smtpHost,
-    port: Number(config.smtpPort) || 587,
-    secure: Boolean(config.smtpSecure),
+    port,
+    secure,
     auth:
       config.smtpUser && config.smtpPass
         ? { user: config.smtpUser, pass: config.smtpPass }
