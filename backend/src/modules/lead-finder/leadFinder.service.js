@@ -289,6 +289,7 @@ async function searchBusinesses({ keyword, city = '', country = 'in', page = 1, 
     throw new ApiError(400, 'SERPER_API_KEY is not configured. Add it in API Keys & Settings.');
   }
 
+  const currentPage = Math.max(1, Math.min(10, Number(page) || 1));
   const query = [String(keyword).trim(), String(city || '').trim()].filter(Boolean).join(' ');
   const resp = await fetch('https://google.serper.dev/places', {
     method: 'POST',
@@ -300,7 +301,7 @@ async function searchBusinesses({ keyword, city = '', country = 'in', page = 1, 
       q: query,
       gl: String(country || 'in').toLowerCase(),
       hl: 'en',
-      page: Math.max(1, Math.min(5, Number(page) || 1)),
+      page: currentPage,
     }),
     signal: AbortSignal.timeout(15000),
   });
@@ -312,7 +313,7 @@ async function searchBusinesses({ keyword, city = '', country = 'in', page = 1, 
 
   const places = Array.isArray(data.places) ? data.places.slice(0, 15) : [];
   const results = places.map((p, idx) => ({
-    id: String(p.cid || `${idx}_${p.title}`),
+    id: String(p.cid || `${currentPage}_${idx}_${p.title}`),
     businessName: String(p.title || '').trim(),
     email: '',
     extraEmails: [],
@@ -341,10 +342,19 @@ async function searchBusinesses({ keyword, city = '', country = 'in', page = 1, 
     }
   }
 
+  const hasMore = places.length >= 10 && currentPage < 10;
   return {
     query,
     total: results.length,
     withEmail: results.filter((r) => Boolean(r.email)).length,
+    page: currentPage,
+    hasMore,
+    pagination: {
+      page: currentPage,
+      limit: Math.max(10, results.length),
+      total: hasMore ? (currentPage + 1) * 10 : (currentPage - 1) * 10 + results.length,
+      totalPages: hasMore ? currentPage + 1 : currentPage,
+    },
     items: results,
   };
 }

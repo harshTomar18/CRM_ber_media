@@ -24,6 +24,7 @@ import { Textarea } from '../../../components/ui/Textarea';
 import { StatusBadge } from '../../../components/ui/Badge';
 import { Modal } from '../../../components/modals/Modal';
 import { DataTable } from '../../../components/tables/DataTable';
+import { Pagination } from '../../../components/tables/Pagination';
 import { extractErrorMessage } from '../../../utils/format';
 
 const COUNTRY_OPTIONS = [
@@ -53,6 +54,9 @@ export function LeadFinderPage() {
 
   // Results state
   const [results, setResults] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [resultsSource, setResultsSource] = useState('search'); // 'search' | 'urls'
+  const [urlPage, setUrlPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState([]);
   const [lastQueryLabel, setLastQueryLabel] = useState('');
 
@@ -100,8 +104,7 @@ export function LeadFinderPage() {
     loadMeta();
   }, [loadMeta]);
 
-  const handleSearch = async (e) => {
-    e?.preventDefault();
+  const runSearch = async (targetPage = 1) => {
     if (!keyword.trim()) return toast.error('Enter a business keyword (e.g. Digital Marketing Agency)');
     setSearching(true);
     try {
@@ -109,19 +112,27 @@ export function LeadFinderPage() {
         keyword: keyword.trim(),
         city: city.trim(),
         country,
-        page: Number(pageNum) || 1,
+        page: Number(targetPage) || 1,
         enrichEmails,
       });
       const items = data?.data?.items || [];
+      setPageNum(Number(targetPage) || 1);
+      setResultsSource('search');
       setResults(items);
+      setPagination(data?.data?.pagination || null);
       setSelectedIds(items.filter((r) => r.email).map((r) => r.id));
-      setLastQueryLabel(data?.data?.query || keyword);
-      toast.success(`Found ${items.length} businesses (${data?.data?.withEmail || 0} with public emails)`);
+      setLastQueryLabel(`${data?.data?.query || keyword} · Page ${targetPage}`);
+      toast.success(`Page ${targetPage}: found ${items.length} businesses (${data?.data?.withEmail || 0} with emails)`);
     } catch (err) {
       toast.error(extractErrorMessage(err));
     } finally {
       setSearching(false);
     }
+  };
+
+  const handleSearch = (e) => {
+    e?.preventDefault();
+    runSearch(pageNum);
   };
 
   const handleExtractUrls = async () => {
@@ -131,7 +142,10 @@ export function LeadFinderPage() {
     try {
       const { data } = await apiClient.post('/lead-finder/extract-urls', { urls });
       const items = data?.data?.items || [];
+      setResultsSource('urls');
+      setUrlPage(1);
       setResults(items);
+      setPagination({ page: 1, limit: 10, total: items.length, totalPages: Math.max(1, Math.ceil(items.length / 10)) });
       setSelectedIds(items.filter((r) => r.email).map((r) => r.id));
       setLastQueryLabel(`${urls.length} URL(s)`);
       toast.success(`Extracted ${items.length} site(s) (${data?.data?.withEmail || 0} with emails)`);
@@ -281,7 +295,7 @@ export function LeadFinderPage() {
                 label="Result Page"
                 value={String(pageNum)}
                 onChange={(e) => setPageNum(Number(e.target.value))}
-                options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `Page ${n}` }))}
+                options={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({ value: String(n), label: `Page ${n}` }))}
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -381,7 +395,8 @@ export function LeadFinderPage() {
           bodyClassName="p-0"
         >
           <DataTable
-            rows={results}
+            rows={resultsSource === 'urls' ? results.slice((urlPage - 1) * 10, urlPage * 10) : results}
+            loading={searching || extracting}
             rowKey="id"
             selectable
             selectedIds={selectedIds}
@@ -436,6 +451,17 @@ export function LeadFinderPage() {
               },
               { key: 'addr', label: 'Address', render: (r) => <span className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 max-w-[220px]">{r.address || r.city || '—'}</span> },
             ]}
+          />
+          <Pagination
+            pagination={
+              resultsSource === 'urls'
+                ? { page: urlPage, limit: 10, total: results.length, totalPages: Math.max(1, Math.ceil(results.length / 10)) }
+                : pagination
+            }
+            onPageChange={(nextPage) => {
+              if (resultsSource === 'urls') setUrlPage(nextPage);
+              else runSearch(nextPage);
+            }}
           />
         </SectionCard>
       )}
