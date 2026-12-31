@@ -63,6 +63,11 @@ const createFollowUpList = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data: result });
 });
 
+const createLeadFromRecipient = asyncHandler(async (req, res) => {
+  const result = await service.createOrLinkLeadFromRecipient(req.params.id, req.params.recipientId, req.body || {}, req.user);
+  res.status(result.created ? 201 : 200).json({ success: true, data: result });
+});
+
 // Multiple SMTP Sender Profiles
 const listSenderProfiles = asyncHandler(async (_req, res) => {
   const data = await service.listSenderProfiles();
@@ -303,6 +308,7 @@ module.exports = {
   testImap,
   syncReplies,
   updateRecipientEngagement,
+  createLeadFromRecipient,
   createFollowUpList,
   listSenderProfiles,
   createSenderProfile,

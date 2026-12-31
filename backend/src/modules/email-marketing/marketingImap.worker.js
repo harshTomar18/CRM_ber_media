@@ -3,6 +3,8 @@ const { simpleParser } = require('mailparser');
 const MarketingProviderSetting = require('./models/marketingProviderSetting.model');
 const EmailCampaignRecipient = require('./models/emailCampaignRecipient.model');
 const EmailCampaignEvent = require('./models/emailCampaignEvent.model');
+const Lead = require('../leads/lead.model');
+const Activity = require('../leads/activity.model');
 const { getDecryptedMarketingConfig, recalculateCampaignStats } = require('./marketingQueue.worker');
 const { decryptSecret } = require('../../utils/encryption');
 
@@ -216,6 +218,12 @@ async function syncImapReplies({ force = false, lookbackDays = 14 } = {}) {
             const alreadyRepliedSame = Boolean(rec.repliedAt && (!msgId || rec.replyMessageId === msgId));
             if (alreadyRepliedSame) continue;
 
+            // Auto-link & log reply on existing CRM Lead timeline (if found)
+            const matchedLead = await Lead.findOne({ email: rec.email })
+              .select('_id websiteId')
+              .sort({ createdAt: -1 })
+              .lean();
+
             await EmailCampaignRecipient.updateOne(
               { _id: rec._id },
               {
@@ -226,9 +234,22 @@ async function syncImapReplies({ force = false, lookbackDays = 14 } = {}) {
                   replyMessageId: msgId || `uid:${msg.uid}`,
                   replySource: 'imap',
                   lastActivityAt: replyDate,
+                  ...(matchedLead ? { crmLeadId: matchedLead._id } : {}),
                 },
               }
             );
+
+            if (matchedLead) {
+              await Activity.create({
+                leadId: matchedLead._id,
+                websiteId: matchedLead.websiteId,
+                type: 'email',
+                title: `Email Campaign Reply: ${replySubject || 'Reply received'}`.slice(0, 195),
+                content: snippet || 'Reply received in inbox via IMAP',
+                metadata: { campaignId: String(rec.campaignId), recipientId: String(rec._id), source: 'imap' },
+              }).catch(() => {});
+              await Lead.updateOne({ _id: matchedLead._id }, { $set: { lastActivityAt: replyDate } }).catch(() => {});
+            }
 
             await EmailCampaignEvent.create({
               eventKey: `imap_reply:${rec._id}:${msgId || msg.uid}`,

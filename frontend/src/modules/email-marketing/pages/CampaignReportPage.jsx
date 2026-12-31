@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Download, Pause, Play, XCircle, Eye, RefreshCw, Reply, BadgeCheck, UserPlus } from 'lucide-react';
+import { ArrowLeft, Download, Pause, Play, XCircle, Eye, RefreshCw, Reply, BadgeCheck, UserPlus, ExternalLink } from 'lucide-react';
 import { apiClient } from '../../../services/api/apiClient';
 import { useToast } from '../../../app/providers/ToastProvider';
 import { PageHeader } from '../../../components/ui/PageHeader';
@@ -9,6 +9,7 @@ import { Button } from '../../../components/ui/Button';
 import { StatusBadge } from '../../../components/ui/Badge';
 import { SearchBar } from '../../../components/forms/SearchBar';
 import { Input } from '../../../components/ui/Input';
+import { Select } from '../../../components/ui/Select';
 import { DataTable } from '../../../components/tables/DataTable';
 import { Pagination } from '../../../components/tables/Pagination';
 import { Modal } from '../../../components/modals/Modal';
@@ -57,8 +58,12 @@ export function CampaignReportPage({ basePath }) {
   const [error, setError] = useState('');
   const [syncing, setSyncing] = useState(false);
   const [creatingFollowUp, setCreatingFollowUp] = useState(false);
+  const [websites, setWebsites] = useState([]);
+  const [creatingLeadId, setCreatingLeadId] = useState('');
+  const [leadModal, setLeadModal] = useState({ open: false, recipient: null, websiteId: '' });
   const [activityModal, setActivityModal] = useState({ open: false, recipient: null, events: [] });
   const [convModal, setConvModal] = useState({ open: false, recipient: null, note: '', value: '' });
+  const leadsBasePath = basePath.replace(/\/email-marketing$/, '/leads');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -79,6 +84,13 @@ export function CampaignReportPage({ basePath }) {
     const t = setTimeout(load, 180);
     return () => clearTimeout(t);
   }, [load]);
+
+  useEffect(() => {
+    apiClient
+      .get('/websites/options')
+      .then((res) => setWebsites(res.data?.data?.items || []))
+      .catch(() => {});
+  }, []);
 
   const handleControl = async (action) => {
     try {
@@ -175,6 +187,33 @@ export function CampaignReportPage({ basePath }) {
       toast.error(extractErrorMessage(err));
     } finally {
       setCreatingFollowUp(false);
+    }
+  };
+
+  const executeCreateLead = async (recipient, websiteId = '') => {
+    setCreatingLeadId(recipient._id);
+    try {
+      const res = await apiClient.post(
+        `/v1/email-marketing/campaigns/${id}/recipients/${recipient._id}/create-lead`,
+        websiteId ? { websiteId } : {}
+      );
+      const { created } = res.data?.data || {};
+      toast.success(created ? 'CRM Lead created & linked to this campaign!' : 'Linked to existing CRM Lead!');
+      setLeadModal({ open: false, recipient: null, websiteId: '' });
+      load();
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setCreatingLeadId('');
+    }
+  };
+
+  const handleCreateLeadClick = (recipient) => {
+    const campaignSite = data?.campaign?.websiteId?._id || data?.campaign?.websiteId || '';
+    if (campaignSite || websites.length <= 1) {
+      executeCreateLead(recipient, campaignSite || websites[0]?._id || '');
+    } else {
+      setLeadModal({ open: true, recipient, websiteId: websites[0]?._id || '' });
     }
   };
 
@@ -289,17 +328,38 @@ export function CampaignReportPage({ basePath }) {
             },
             {
               key: 'conv',
-              label: 'Conversion',
+              label: 'CRM Lead / Conv',
               align: 'center',
               cellClassName: 'whitespace-nowrap',
-              render: (r) =>
-                r.convertedAt ? (
-                  <span title={r.conversionNote || ''}>
-                    <StatusBadge tone="indigo">Converted{r.conversionValue ? ` · ${r.conversionValue}` : ''}</StatusBadge>
-                  </span>
-                ) : (
-                  <span className="text-xs text-slate-400">—</span>
-                ),
+              render: (r) => (
+                <div className="flex flex-col items-center gap-1">
+                  {r.linkedLead ? (
+                    <button
+                      type="button"
+                      onClick={() => navigate(`${leadsBasePath}/${r.linkedLead._id}`)}
+                      className="inline-flex items-center gap-1 rounded-full bg-indigo-500/12 text-indigo-700 dark:text-indigo-200 border border-indigo-400/25 px-2.5 py-0.5 text-[11px] font-semibold hover:bg-indigo-500/20 cursor-pointer"
+                    >
+                      View Lead ({r.linkedLead.stageSlug || 'new'}) <ExternalLink className="w-3 h-3" />
+                    </button>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={UserPlus}
+                      loading={creatingLeadId === r._id}
+                      onClick={() => handleCreateLeadClick(r)}
+                      className="!h-6 !px-2 !text-[11px]"
+                    >
+                      Create Lead
+                    </Button>
+                  )}
+                  {r.convertedAt && (
+                    <span title={r.conversionNote || ''}>
+                      <StatusBadge tone="green">Converted{r.conversionValue ? ` · ${r.conversionValue}` : ''}</StatusBadge>
+                    </span>
+                  )}
+                </div>
+              ),
             },
             { key: 'sentAt', label: 'Sent', align: 'center', cellClassName: 'whitespace-nowrap', render: (r) => <span className="text-xs text-slate-500">{formatDateTime(r.sentAt)}</span> },
             { key: 'opens', label: 'Opens', align: 'center', cellClassName: 'tabular-nums', render: (r) => r.openCount || 0 },
@@ -332,6 +392,32 @@ export function CampaignReportPage({ basePath }) {
         />
         <Pagination pagination={pagination} onPageChange={setPage} />
       </SectionCard>
+
+      <Modal
+        open={leadModal.open}
+        onClose={() => setLeadModal({ open: false, recipient: null, websiteId: '' })}
+        title={`Create CRM Lead: ${leadModal.recipient?.email || ''}`}
+        description="Choose which website pipeline this campaign Lead should land under."
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setLeadModal({ open: false, recipient: null, websiteId: '' })}>Cancel</Button>
+            <Button
+              loading={Boolean(creatingLeadId)}
+              onClick={() => executeCreateLead(leadModal.recipient, leadModal.websiteId)}
+            >
+              Create Lead
+            </Button>
+          </>
+        }
+      >
+        <Select
+          label="Website"
+          value={leadModal.websiteId}
+          onChange={(e) => setLeadModal((m) => ({ ...m, websiteId: e.target.value }))}
+          options={websites.map((w) => ({ value: w._id, label: w.name }))}
+        />
+      </Modal>
 
       <Modal
         open={convModal.open}

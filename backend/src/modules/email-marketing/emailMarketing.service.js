@@ -17,6 +17,9 @@ const EmailCampaignEvent = require('./models/emailCampaignEvent.model');
 const MarketingProviderSetting = require('./models/marketingProviderSetting.model');
 const MarketingSenderProfile = require('./models/marketingSenderProfile.model');
 const Lead = require('../leads/lead.model');
+const Activity = require('../leads/activity.model');
+const Website = require('../websites/website.model');
+const PipelineStage = require('../stages/stage.model');
 const Client = require('../clients/client.model');
 const { ROLES } = require('../../constants/roles');
 const { env } = require('../../config/env');
@@ -1657,14 +1660,38 @@ async function getCampaignReport(id, query, actor) {
   const startWindow = fresh.startedAt || fresh.createdAt;
   const leadMatches = sentRecipientEmails.length
     ? await Lead.countDocuments({
-        isDeleted: { $ne: true },
         createdAt: { $gte: startWindow },
         $or: [
           { email: { $in: sentRecipientEmails } },
-          ...(utmSlug ? [{ utmCampaign: utmSlug }] : []),
+          ...(utmSlug ? [{ 'utm.campaign': utmSlug }] : []),
         ],
       })
     : 0;
+
+  // Enrich each recipient row with matching CRM Lead (read-only) so user can jump straight to the Lead
+  const pageLeadIds = recipients.map((r) => r.crmLeadId).filter(Boolean);
+  const pageEmails = recipients.map((r) => r.email).filter(Boolean);
+  const matchingLeads =
+    pageLeadIds.length || pageEmails.length
+      ? await Lead.find({
+          $or: [
+            ...(pageLeadIds.length ? [{ _id: { $in: pageLeadIds } }] : []),
+            ...(pageEmails.length ? [{ email: { $in: pageEmails } }] : []),
+          ],
+        })
+          .select('_id name email stageSlug dealValue websiteId')
+          .sort({ createdAt: -1 })
+          .lean()
+      : [];
+  const leadById = new Map(matchingLeads.map((l) => [String(l._id), l]));
+  const leadByEmail = new Map();
+  for (const l of matchingLeads) {
+    if (l.email && !leadByEmail.has(l.email)) leadByEmail.set(l.email, l);
+  }
+  const enrichedRecipients = recipients.map((r) => ({
+    ...r,
+    linkedLead: (r.crmLeadId && leadById.get(String(r.crmLeadId))) || leadByEmail.get(r.email) || null,
+  }));
 
   const s = fresh.stats || {};
   return {
@@ -1679,9 +1706,101 @@ async function getCampaignReport(id, query, actor) {
       conversionRate: pct(s.converted || leadMatches, s.sent),
       leadMatches,
     },
-    recipients,
+    recipients: enrichedRecipients,
     pagination: buildPaginationMeta(total, page, limit),
   };
+}
+
+async function createOrLinkLeadFromRecipient(campaignId, recipientId, payload, actor) {
+  const campaign = await getCampaign(campaignId, actor);
+  const rec = await EmailCampaignRecipient.findOne({ _id: recipientId, campaignId });
+  if (!rec) throw new ApiError(404, 'Campaign recipient not found');
+
+  // If already linked or matching Lead exists by email, reuse & link without duplicating
+  let existing = rec.crmLeadId ? await Lead.findById(rec.crmLeadId).lean() : null;
+  if (!existing && rec.email) {
+    existing = await Lead.findOne({ email: rec.email }).sort({ createdAt: -1 }).lean();
+  }
+  if (existing) {
+    if (!rec.crmLeadId) {
+      rec.crmLeadId = existing._id;
+      await rec.save();
+    }
+    return { lead: existing, created: false };
+  }
+
+  let websiteId = payload?.websiteId || campaign.websiteId?._id || campaign.websiteId || null;
+  if (!websiteId) {
+    const firstWebsite = await Website.findOne({ isActive: { $ne: false } }).select('_id').sort({ createdAt: 1 }).lean();
+    if (!firstWebsite) {
+      throw new ApiError(400, 'Please register at least one Website before creating a Lead');
+    }
+    websiteId = firstWebsite._id;
+  }
+
+  const defaultStage = await PipelineStage.findOne({})
+    .sort({ isDefault: -1, order: 1 })
+    .select('_id slug')
+    .lean();
+
+  const utmSlug = String(campaign.name || campaign._id)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 60);
+
+  const leadName = rec.fullName || rec.firstName || rec.email.split('@')[0] || 'Email Lead';
+  const msgParts = [`Created from Email Campaign: "${campaign.name}"`];
+  if (rec.replySnippet) msgParts.push(`Reply: ${rec.replySnippet}`);
+  if (rec.company) msgParts.push(`Company: ${rec.company}`);
+  if (rec.city) msgParts.push(`City: ${rec.city}`);
+
+  const lead = await Lead.create({
+    websiteId,
+    name: leadName,
+    email: rec.email,
+    source: 'Email Campaign',
+    formName: campaign.name,
+    message: msgParts.join('\n'),
+    campaign: { name: campaign.name, id: String(campaign._id) },
+    utm: { source: 'email_campaign', medium: 'email', campaign: utmSlug },
+    metadata: {
+      company: rec.company || '',
+      city: rec.city || '',
+      emailCampaignId: String(campaign._id),
+      recipientId: String(rec._id),
+    },
+    assignedTo: actor._id,
+    assignmentSource: 'manual',
+    stageId: defaultStage?._id || null,
+    stageSlug: defaultStage?.slug || 'new',
+    origin: 'manual',
+    createdBy: actor._id,
+    lastActivityAt: new Date(),
+  });
+
+  await Activity.create({
+    leadId: lead._id,
+    websiteId,
+    userId: actor._id,
+    type: 'lead_created',
+    title: 'Lead created from Email Campaign',
+    content: rec.replySnippet
+      ? `Campaign "${campaign.name}" reply: ${rec.replySnippet}`
+      : `Converted from recipient in campaign "${campaign.name}"`,
+    metadata: { campaignId: String(campaign._id), recipientId: String(rec._id) },
+  }).catch(() => {});
+
+  rec.crmLeadId = lead._id;
+  if (!rec.convertedAt) {
+    rec.convertedAt = new Date();
+    rec.conversionNote = `Lead created from campaign`;
+  }
+  rec.lastActivityAt = new Date();
+  await rec.save();
+  await recalculateCampaignStats(rec.campaignId);
+
+  return { lead: lead.toJSON(), created: true };
 }
 
 async function updateRecipientEngagement(campaignId, recipientId, payload, actor) {
@@ -1706,6 +1825,23 @@ async function updateRecipientEngagement(campaignId, recipientId, payload, actor
       provider: 'manual',
       detail: payload.note ? `Marked replied: ${String(payload.note).slice(0, 300)}` : `Marked replied by ${actor.name || 'user'}`,
     }).catch(() => {});
+
+    // Log reply on linked/matching CRM Lead timeline too
+    const leadDoc = (rec.crmLeadId && (await Lead.findById(rec.crmLeadId).select('_id websiteId').lean()))
+      || (await Lead.findOne({ email: rec.email }).select('_id websiteId').sort({ createdAt: -1 }).lean());
+    if (leadDoc) {
+      rec.crmLeadId = leadDoc._id;
+      await Activity.create({
+        leadId: leadDoc._id,
+        websiteId: leadDoc.websiteId,
+        userId: actor._id,
+        type: 'email',
+        title: 'Email Campaign Reply Received',
+        content: payload.note ? String(payload.note).slice(0, 500) : `Marked replied by ${actor.name || 'user'}`,
+        metadata: { campaignId: String(rec.campaignId), recipientId: String(rec._id) },
+      }).catch(() => {});
+      await Lead.updateOne({ _id: leadDoc._id }, { $set: { lastActivityAt: now } }).catch(() => {});
+    }
   } else if (action === 'unmark_replied') {
     rec.repliedAt = null;
     rec.replySource = '';
@@ -2093,6 +2229,7 @@ module.exports = {
   getOverviewDashboard,
   getCampaignReport,
   updateRecipientEngagement,
+  createOrLinkLeadFromRecipient,
   createFollowUpListFromNoReply,
   getRecipientActivity,
   exportCampaignCsv,

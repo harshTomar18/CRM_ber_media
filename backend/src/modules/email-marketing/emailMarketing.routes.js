@@ -46,6 +46,7 @@ router.get('/overview', requirePermission(PERMISSIONS.EM_VIEW), controller.overv
 router.get('/campaigns/:id/report', requirePermission(PERMISSIONS.EM_VIEW_REPORTS), controller.campaignReport);
 router.get('/campaigns/:id/recipients/:recipientId/events', requirePermission(PERMISSIONS.EM_VIEW_REPORTS), controller.recipientActivity);
 router.post('/campaigns/:id/recipients/:recipientId/status', requirePermission(PERMISSIONS.EM_VIEW_REPORTS), controller.updateRecipientEngagement);
+router.post('/campaigns/:id/recipients/:recipientId/create-lead', requirePermission(PERMISSIONS.EM_VIEW_REPORTS), controller.createLeadFromRecipient);
 router.post('/campaigns/:id/follow-up-list', requirePermission(PERMISSIONS.EM_MANAGE_LISTS), controller.createFollowUpList);
 router.get('/campaigns/:id/export', requirePermission(PERMISSIONS.EM_VIEW_REPORTS), controller.exportReport);
 
