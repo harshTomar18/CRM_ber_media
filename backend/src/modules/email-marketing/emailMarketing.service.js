@@ -1471,7 +1471,7 @@ async function launchOrScheduleCampaign(id, { mode = 'send', scheduledAt = null,
     queued: audience.summary.eligible,
   };
   c.provider = cfg.activeProvider || 'smtp';
-  if (submissionKey) c.submissionKey = submissionKey;
+  if (typeof submissionKey === 'string' && submissionKey.trim()) c.submissionKey = submissionKey.trim();
 
   if (mode === 'schedule') {
     const dt = new Date(scheduledAt);

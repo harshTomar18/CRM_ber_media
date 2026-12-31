@@ -45,7 +45,7 @@ const emailCampaignSchema = new mongoose.Schema(
     completedAt: { type: Date, default: null },
     pausedAt: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },
-    submissionKey: { type: String, default: null, sparse: true, unique: true },
+    submissionKey: { type: String, default: undefined },
 
     // Cached real counters (always derived/incremented from actual EmailCampaignRecipient records)
     stats: {
@@ -80,6 +80,10 @@ const emailCampaignSchema = new mongoose.Schema(
   { timestamps: true, collection: 'email_campaigns' }
 );
 
+emailCampaignSchema.index(
+  { submissionKey: 1 },
+  { unique: true, partialFilterExpression: { submissionKey: { $type: 'string' } } }
+);
 emailCampaignSchema.index({ status: 1, scheduledAt: 1 });
 emailCampaignSchema.index({ isDeleted: 1, createdAt: -1 });
 
