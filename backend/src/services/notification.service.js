@@ -18,10 +18,12 @@ async function createNotification({ userId, type = 'system', title, message = ''
   return notification;
 }
 
-async function notifyAdmins({ type = 'system', title, message = '', entityType = '', entityId = null }) {
+async function notifyAdmins({ type = 'system', title, message = '', entityType = '', entityId = null, excludeUserIds = [] }) {
+  const excluded = new Set((excludeUserIds || []).filter(Boolean).map(String));
   const admins = await User.find({ role: ROLES.ADMIN, isActive: true }).select('_id').lean();
+  const targets = admins.filter((a) => !excluded.has(String(a._id)));
   const docs = await Promise.all(
-    admins.map((admin) =>
+    targets.map((admin) =>
       createNotification({
         userId: admin._id,
         type,

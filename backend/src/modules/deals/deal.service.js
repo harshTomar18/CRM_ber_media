@@ -12,7 +12,7 @@ const { PERMISSIONS } = require('../../constants/permissions');
 const { hasEffectivePermission } = require('../roles-permissions/rolePermission.service');
 const { getManagerTeamIds, toObjectId, canAccessLead } = require('../../services/scope.service');
 const { recordAudit } = require('../../services/audit.service');
-const { createNotification } = require('../../services/notification.service');
+const { createNotification, notifyAdmins } = require('../../services/notification.service');
 const { nextSequenceNumber } = require('../../utils/counter');
 const { toScaled, fromScaled } = require('../../utils/money');
 const { parsePagination, buildPaginationMeta, escapeRegex } = require('../../utils/pagination');
@@ -598,6 +598,14 @@ async function changeDealStage(id, payload, actor) {
       entityType: 'deal',
       entityId: deal._id,
       summary: `${deal.dealNumber}: ${prevName} → ${targetStage.name}`,
+    }),
+    notifyAdmins({
+      type: 'stage_changed',
+      title: targetStage.isWon ? `Deal Won: ${deal.dealNumber}` : targetStage.isLost ? `Deal Lost: ${deal.dealNumber}` : `Deal stage: ${targetStage.name}`,
+      message: `${deal.title} (${deal.currency || 'INR'} ${deal.value || 0}) moved to ${targetStage.name} by ${actor.name || 'team member'}`,
+      entityType: 'deal',
+      entityId: deal._id,
+      excludeUserIds: [actor._id],
     }),
   ]);
 

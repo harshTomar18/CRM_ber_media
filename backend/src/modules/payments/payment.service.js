@@ -18,6 +18,7 @@ const { hasEffectivePermission } = require('../roles-permissions/rolePermission.
 const { env } = require('../../config/env');
 const { getManagerTeamIds, toObjectId } = require('../../services/scope.service');
 const { recordAudit } = require('../../services/audit.service');
+const { notifyAdmins } = require('../../services/notification.service');
 const { sendPaymentConfirmedAlert } = require('../../services/alertMailer.service');
 const { nextSequenceNumber } = require('../../utils/counter');
 const { toScaled, fromScaled } = require('../../utils/money');
@@ -398,6 +399,15 @@ async function recordPayment(payload, actor) {
       entityId: result._id,
       summary: `Recorded payment ${paymentNumber} (${currency} ${result.amount}, status: ${initialStatus})`,
     });
+
+    await notifyAdmins({
+      type: 'invoice_paid',
+      title: initialStatus === 'completed' ? `Payment received: ${paymentNumber}` : `Payment pending verification: ${paymentNumber}`,
+      message: `${currency} ${result.amount}${primaryInvoice?.invoiceNumber ? ` for ${primaryInvoice.invoiceNumber}` : ''} recorded by ${actor.name || 'team member'}`,
+      entityType: 'payment',
+      entityId: result._id,
+      excludeUserIds: [actor._id],
+    }).catch(() => {});
 
     return { payment: result, duplicate: false };
   } catch (err) {

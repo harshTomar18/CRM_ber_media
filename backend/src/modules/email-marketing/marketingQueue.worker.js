@@ -8,6 +8,7 @@ const EmailConsent = require('./models/emailConsent.model');
 const MarketingProviderSetting = require('./models/marketingProviderSetting.model');
 const MarketingSenderProfile = require('./models/marketingSenderProfile.model');
 const { getDecryptedEmailConfig } = require('../communication-providers/communicationProvider.service');
+const { notifyAdmins } = require('../../services/notification.service');
 const { env } = require('../../config/env');
 const { decryptSecret } = require('../../utils/encryption');
 const { sha256 } = require('../../utils/crypto');
@@ -408,10 +409,23 @@ async function processMarketingQueueBatch() {
         status: { $in: ['queued', 'processing'] },
       });
       if (remaining === 0) {
-        await EmailCampaign.updateOne(
+        const finalStats = await recalculateCampaignStats(campaign._id);
+        const upd = await EmailCampaign.updateOne(
           { _id: campaign._id, status: 'sending' },
           { $set: { status: 'completed', completedAt: new Date() } }
         );
+        if (upd.modifiedCount === 1) {
+          const sentCount = finalStats?.sent || 0;
+          const failedCount = finalStats?.failed || 0;
+          const allFailed = sentCount === 0 && failedCount > 0;
+          await notifyAdmins({
+            type: 'system',
+            title: allFailed ? `Campaign failed: ${campaign.name}` : `Campaign completed: ${campaign.name}`,
+            message: `${sentCount} sent, ${failedCount} failed out of ${finalStats?.totalRecipients || 0} recipient(s).`,
+            entityType: 'campaign',
+            entityId: campaign._id,
+          }).catch(() => {});
+        }
       }
     }
 

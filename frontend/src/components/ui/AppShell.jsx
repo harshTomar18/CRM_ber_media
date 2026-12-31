@@ -39,12 +39,17 @@ export function AppShell({ navItems, roleLabel, notificationsPath, children }) {
     if (!n.isRead) {
       await markNotificationRead(n._id);
     }
-    const leadBase = notificationsPath ? notificationsPath.replace(/\/notifications$/, '/leads') : '';
-    const campBase = notificationsPath ? notificationsPath.replace(/\/notifications$/, '/email-marketing/campaigns') : '';
-    if (n.entityType === 'lead' && n.entityId && leadBase) {
-      navigate(`${leadBase}/${n.entityId}`);
-    } else if (n.entityType === 'campaign' && n.entityId && campBase) {
-      navigate(`${campBase}/${n.entityId}/report`);
+    const rootBase = notificationsPath ? notificationsPath.replace(/\/notifications$/, '') : '';
+    if (n.entityType === 'lead' && n.entityId && rootBase) {
+      navigate(`${rootBase}/leads/${n.entityId}`);
+    } else if (n.entityType === 'proposal' && n.entityId && rootBase) {
+      navigate(`${rootBase}/proposals/${n.entityId}`);
+    } else if (n.entityType === 'deal' && n.entityId && rootBase) {
+      navigate(`${rootBase}/deals/${n.entityId}`);
+    } else if (n.entityType === 'payment' && n.entityId && rootBase) {
+      navigate(`${rootBase}/payments/${n.entityId}`);
+    } else if (n.entityType === 'campaign' && n.entityId && rootBase) {
+      navigate(`${rootBase}/email-marketing/campaigns/${n.entityId}/report`);
     } else if (notificationsPath) {
       navigate(notificationsPath);
     }

@@ -69,11 +69,19 @@ async function recordInitialAssignment({ lead, assignedUser, assignmentType, ass
       entityType: 'lead',
       entityId: lead._id,
     });
+    await notifyAdmins({
+      type: 'new_lead',
+      title: 'New lead received',
+      message: `${lead.name}${lead.source ? ` (${lead.source})` : ''} — assigned to ${assignedUser.name || 'salesperson'}.`,
+      entityType: 'lead',
+      entityId: lead._id,
+      excludeUserIds: [assignedUser._id],
+    });
   } else {
     await notifyAdmins({
       type: 'new_lead',
       title: 'Unassigned lead received',
-      message: `${lead.name} was received without an active default salesperson.`,
+      message: `${lead.name}${lead.source ? ` (${lead.source})` : ''} was received without an active default salesperson.`,
       entityType: 'lead',
       entityId: lead._id,
     });

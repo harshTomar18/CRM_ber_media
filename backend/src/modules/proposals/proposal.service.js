@@ -1017,14 +1017,23 @@ async function respondPublicProposal(rawToken, decision, payload, meta = {}) {
     });
   }
 
+  const ownerId = doc.ownerId?._id || doc.ownerId;
   await Promise.all([
     createNotification({
-      userId: doc.ownerId?._id || doc.ownerId,
+      userId: ownerId,
       type: decision === 'accepted' ? 'quote_accepted' : 'system',
       title: `Proposal ${decision.replace('_', ' ')}`,
       message: `${doc.proposalNumber} (v${doc.currentVersion}) was ${decision.replace('_', ' ')} by ${payload.clientName || 'client'}`,
       entityType: 'proposal',
       entityId: doc._id,
+    }),
+    notifyAdmins({
+      type: decision === 'accepted' ? 'quote_accepted' : 'system',
+      title: `Proposal ${decision.replace('_', ' ')}`,
+      message: `${doc.proposalNumber} (v${doc.currentVersion}) was ${decision.replace('_', ' ')} by ${payload.clientName || 'client'}`,
+      entityType: 'proposal',
+      entityId: doc._id,
+      excludeUserIds: [ownerId],
     }),
     logActivity({
       documentId: doc._id,

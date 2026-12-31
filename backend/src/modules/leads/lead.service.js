@@ -18,6 +18,7 @@ const {
 } = require('../../services/assignment.service');
 const { buildLeadScopeFilter, canAccessLead, toObjectId } = require('../../services/scope.service');
 const { sendNewLeadAlert } = require('../../services/alertMailer.service');
+const { notifyAdmins } = require('../../services/notification.service');
 const mongoose = require('mongoose');
 const { normalizePhone } = require('../../utils/crypto');
 const { parsePagination, buildPaginationMeta, escapeRegex } = require('../../utils/pagination');
@@ -422,6 +423,14 @@ async function updateLeadStage(id, payload, actor) {
       content: nextStage.isLost
         ? `Lost reason: ${payload.lostReason.trim()}`
         : `Moved from ${prevStage?.name || 'None'} to ${nextStage.name}`,
+    }),
+    notifyAdmins({
+      type: 'stage_changed',
+      title: nextStage.isWon ? `Lead Won: ${lead.name}` : nextStage.isLost ? `Lead Lost: ${lead.name}` : `Lead stage: ${nextStage.name}`,
+      message: `${lead.name} moved from ${prevStage?.name || 'None'} to ${nextStage.name} by ${actor.name || 'team member'}`,
+      entityType: 'lead',
+      entityId: lead._id,
+      excludeUserIds: [actor._id],
     }),
   ]);
 
